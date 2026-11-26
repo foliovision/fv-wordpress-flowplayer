@@ -4,6 +4,7 @@ abstract class FV_Player_Media_Browser {
 
   public $ajax_action_name = false;
   public $ajax_action_name_add_new_folder = false;
+  private $media_uploader_assets_loaded = false;
   private $s3_assets_loaded = false;
 
   const VIEW_MODE_META_KEY = 'fv_player_media_browser_view';
@@ -219,21 +220,36 @@ abstract class FV_Player_Media_Browser {
     wp_enqueue_style( 'fv-player-s3-uploader-css', flowplayer::get_plugin_url() . '/css/s3-uploader.css', array(), filemtime( dirname(__FILE__).'/../css/s3-uploader.css' ) );
   }
 
+  function include_media_uploader_assets() {
+    if ( $this->media_uploader_assets_loaded ) {
+      return;
+    }
+
+    wp_enqueue_script(
+      'fv-player-media-uploader-base',
+      flowplayer::get_plugin_url() . '/js/media-uploader-base.js',
+      array( 'jquery' ),
+      filemtime( dirname( __FILE__ ) . '/../js/media-uploader-base.js' )
+    );
+
+    $this->include_base_uploader_css();
+
+    $this->media_uploader_assets_loaded = true;
+  }
+
   function include_s3_upload_assets() {
     if ( $this->s3_assets_loaded ) {
       return;
     }
 
-    global $fv_wp_flowplayer_ver;
+    $this->include_media_uploader_assets();
 
     wp_enqueue_script( 'fv-player-s3-uploader', flowplayer::get_plugin_url().'/js/s3upload.js', array( 'flowplayer-browser-base' ), filemtime( dirname( __FILE__ ) . '/../js/s3upload.js' ) );
-    wp_enqueue_script( 'fv-player-s3-uploader-base', flowplayer::get_plugin_url().'/js/s3-upload-base.js', array( 'flowplayer-browser-base' ), $fv_wp_flowplayer_ver );
+    wp_enqueue_script( 'fv-player-s3-uploader-base', flowplayer::get_plugin_url().'/js/s3-upload-base.js', array( 'flowplayer-browser-base', 'fv-player-media-uploader-base', 'fv-player-s3-uploader' ), filemtime( dirname( __FILE__ ) . '/../js/s3-upload-base.js' ) );
     wp_localize_script( 'fv-player-s3-uploader', 'fv_player_s3_uploader', array(
         'validate_file_nonce' => wp_create_nonce( 'fv_flowplayer_validate_file' ),
       )
     );
-
-    $this->include_base_uploader_css();
 
     $this->s3_assets_loaded = true;
   }

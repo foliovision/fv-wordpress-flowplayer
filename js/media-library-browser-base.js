@@ -6,7 +6,8 @@ jQuery(function() {
       current_term_id = false,
       $current_pending_tab = false,
       current_pending_refresh = false,
-      is_uploading = false;
+      is_uploading = false,
+      active_uploads = 0;
 
     return {
       get_current_folder() {
@@ -58,11 +59,24 @@ jQuery(function() {
       },
 
       get_upload_status() {
-        return is_uploading;
+        return is_uploading || active_uploads > 0;
       },
 
       set_upload_status( uploading ) {
-        return is_uploading = uploading;
+        return is_uploading = !! uploading;
+      },
+
+      get_active_uploads_count() {
+        return active_uploads + ( is_uploading ? 1 : 0 );
+      },
+
+      increment_upload_count() {
+        return ++active_uploads;
+      },
+
+      decrement_upload_count() {
+        active_uploads = Math.max( 0, active_uploads - 1 );
+        return active_uploads;
       },
 
       // TODO: fv_player_get_active_tab
