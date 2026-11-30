@@ -58,10 +58,12 @@ if ( ! defined( 'ABSPATH' ) ) {
     $rawLists = get_option('fv_player_email_lists');
     $aLists = array();
 
-    foreach($rawLists as $key => $val) {
-      if(!is_numeric($key)) continue;
+    if ( is_array( $rawLists ) ) {
+      foreach($rawLists as $key => $val) {
+        if(!is_numeric($key)) continue;
 
-      $aLists[] = array( $key , (empty($val->name) ? "List " . $key : "$val->name" ) );
+        $aLists[] = array( $key , (empty($val->name) ? "List " . $key : "$val->name" ) );
+      }
     }
 
     return $aLists;
@@ -881,7 +883,7 @@ var fv_Player_site_base = '<?php echo home_url('/') ?>';
           <?php
           if( function_exists('get_current_screen') && current_user_can('edit_posts') ) :
             $screen = get_current_screen();
-            if ( $screen->parent_base != 'fv_player' ) : ?>
+            if ( isset( $screen->parent_base ) && $screen->parent_base != 'fv_player' ) : ?>
               <a class="copy_player button" href="#"><?php esc_html_e( 'Pick existing player', 'fv_flowplayer' ); ?></a>
             <?php endif;
           endif; ?>

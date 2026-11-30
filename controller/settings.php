@@ -211,7 +211,7 @@ function fv_player_admin_pointer_boxes() {
 
   if( ! $nag_fv_player_upgrade || version_compare( $nag_fv_player_upgrade , $fv_wp_flowplayer_ver ) !== 0 ) {
 
-    $changes = fv_player_upgrade_changelog_html( $nag_fv_player_upgrade, $fv_wp_flowplayer_ver );
+    $changes = function_exists( 'fv_player_upgrade_changelog_html' ) ? fv_player_upgrade_changelog_html( $nag_fv_player_upgrade, $fv_wp_flowplayer_ver ) : false;
 
     if ( $changes ) {
       $fv_fp->pointer_boxes['fv_player_upgrade'] = array(
