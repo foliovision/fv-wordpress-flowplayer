@@ -14,6 +14,11 @@ final class FV_Player_Video_SitemapTest extends FV_Player_UnitTestCase {
     // Need to use the back-end controller to import the player data
     require_once "../../controller/editor.php";
 
+    // Do not download the player splash to set the post featured image, the sitemap
+    // would use it for videos without splash. It also needs network and leaves
+    // the downloaded files behind.
+    remove_action( 'save_post', 'fv_wp_flowplayer_featured_image', 10000 );
+
     global $FV_Player_Db;
     $this->import_ids[] = $FV_Player_Db->import_player_data( false, false, json_decode( file_get_contents(dirname(__FILE__).'/player-data.json'), true) );
     $this->import_ids[] = $FV_Player_Db->import_player_data( false, false, json_decode( file_get_contents(dirname(__FILE__).'/player-data-youtube.json'), true) );
@@ -76,5 +81,14 @@ HTML;
     $actual = preg_replace( '~wp-content/plugins/.*?/fv-player/css~', 'wp-content/plugins/fv-player/css', $output );
 
     $this->assertEquals($this->fix_newlines($expect), $this->fix_newlines($actual) );
+  }
+
+  protected function tearDown(): void {
+    parent::tearDown();
+
+    // Test suite restores hooks after each test, so add it again if needed
+    if ( ! has_action( 'save_post', 'fv_wp_flowplayer_featured_image' ) ) {
+      add_action( 'save_post', 'fv_wp_flowplayer_featured_image', 10000 );
+    }
   }
 }
