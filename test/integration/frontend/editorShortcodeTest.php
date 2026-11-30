@@ -106,13 +106,19 @@ final class FV_Player_EditorShortcodeTest extends FV_Player_UnitTestCase {
     $data = wp_scripts()->get_data( 'fvwpflowplayer-shortcode-editor', 'data' );
 
     $this->assertIsString( $data );
-    $this->assertStringContainsString( 'fv_player_editor_conf', $data );
-    $this->assertStringNotContainsString( 'field_selector', $data );
-    $this->assertStringNotContainsStringIgnoringCase( 'onerror', $data );
-    $this->assertStringNotContainsString( '<', $data );
-    $this->assertStringNotContainsString( '<img', $data );
-    $this->assertStringContainsString( '"hide":["splash","img"]', $data );
-    $this->assertStringNotContainsString( '"tabs"', $data );
+
+    // Only check fv_player_editor_conf, the shortcode attributes go there.
+    // The same script data also has fv_player_editor_translations, which uses HTML.
+    $this->assertSame( 1, preg_match( '~var fv_player_editor_conf = (\{.*?\});$~m', $data, $conf ) );
+    $conf = $conf[1];
+
+    $this->assertIsArray( json_decode( $conf, true ) );
+    $this->assertStringNotContainsString( 'field_selector', $conf );
+    $this->assertStringNotContainsStringIgnoringCase( 'onerror', $conf );
+    $this->assertStringNotContainsString( '<', $conf );
+    $this->assertStringNotContainsString( '<img', $conf );
+    $this->assertStringContainsString( '"hide":["splash","img"]', $conf );
+    $this->assertStringNotContainsString( '"tabs"', $conf );
   }
 
   /**
