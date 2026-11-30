@@ -210,6 +210,10 @@ The problem is probably in AdBlock. If it's active, the overlay ads will be bloc
 
 == Changelog ==
 
+= 8.2.2 - TBA =
+
+* Security: Improve popup and overlay shortcode arg sanitization - thanks to viethoang2508
+
 = 8.2.1 - 2026-11-12 =
 
 * Security: Media Library: Fix for out-dated FV Player Pro and Coconut

@@ -1054,6 +1054,9 @@ class flowplayer_frontend extends flowplayer
           $overlay = html_entity_decode( str_replace('&#039;',"'",$overlay ) );
         }
 
+        // Must run after the decoding above, see sanitize_overlay_popup_html()
+        $overlay = $this->sanitize_overlay_popup_html( $overlay );
+
         $overlay_width = ( isset($this->aCurArgs['overlay_width']) && intval($this->aCurArgs['overlay_width']) > 0 ) ? intval($this->aCurArgs['overlay_width']).'px' : '100%';
         $overlay_height = ( isset($this->aCurArgs['overlay_height']) && intval($this->aCurArgs['overlay_height']) > 0 ) ? intval($this->aCurArgs['overlay_height']).'px' : '';
       }
@@ -1237,12 +1240,19 @@ class flowplayer_frontend extends flowplayer
       $popup = trim($this->aCurArgs['popup']);
     } else {
       $popup = $this->_get_option('popups_default');
+      $popup_from_settings = true;
     }
     if (stripos($popup, '<!--fv_flowplayer_base64_encoded-->') !== false) {
       $popup = str_replace('<!--fv_flowplayer_base64_encoded-->', '', $popup);
       $popup = html_entity_decode(str_replace(array('\"', '\[', '\]'), array('"', '[', ']'), base64_decode($popup)));
     } else {
       $popup = html_entity_decode(str_replace('&#039;', "'", $popup));
+    }
+
+    // Popup HTML from the shortcode or player, must run after the decoding above.
+    // Popup number from the shortcode is looked up in the settings below and is not affected.
+    if ( empty( $popup_from_settings ) ) {
+      $popup = $this->sanitize_overlay_popup_html( $popup );
     }
 
     if ($popup === 'no') {
@@ -1278,6 +1288,40 @@ class flowplayer_frontend extends flowplayer
     }
 
     return false;
+  }
+
+  /**
+   * Sanitize the overlay or popup HTML coming from the shortcode or player.
+   *
+   * Any post author, like a Contributor, can put the overlay, ad, popup or
+   * end_action_value shortcode attributes into the post. These are Base64 and
+   * HTML entity decoded first, so WordPress kses on post save does not help.
+   * Must run after that decoding.
+   *
+   * Uses the WordPress post HTML allowlist directly rather than wp_kses_post()
+   * as the wp_kses_allowed_html filters for the "post" context might be active
+   * here, like FV Player wp_kses_permit() or wp_kses_permit_scripts().
+   *
+   * @param string $html The decoded HTML.
+   *
+   * @return string The HTML without scripts, iframes or event handlers.
+   */
+  function sanitize_overlay_popup_html( $html ) {
+    global $allowedposttags;
+
+    if ( ! is_string( $html ) || '' === $html ) {
+      return $html;
+    }
+
+    $allowed = $allowedposttags;
+    if ( empty( $allowed['img'] ) ) {
+      $allowed['img'] = array();
+    }
+    $allowed['img']['srcset']   = true;
+    $allowed['img']['sizes']    = true;
+    $allowed['img']['itemprop'] = true;
+
+    return wp_kses( $html, $allowed );
   }
 
   /**
