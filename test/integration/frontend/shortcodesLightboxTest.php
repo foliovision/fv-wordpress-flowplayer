@@ -79,7 +79,7 @@ final class FV_Player_ShortcodeLightboxTestCase extends FV_Player_UnitTestCase {
   public function testText() {
     $output = apply_filters( 'the_content', '[fvplayer src="https://cdn.site.com/video1.mp4" splash="https://cdn.site.com/video1.jpg" caption="Video 1" lightbox="true;text" share="no" embed="false"]' );
     $sample = <<< HTML
-<a data-fancybox='gallery' data-options='{"touch":false}' id="fv_flowplayer_115a93a5af442650797905ae63ef569b_lightbox_starter" title='Video 1' class="fv-player-lightbox-link" href="#" data-src="#wpfp_115a93a5af442650797905ae63ef569b_container">Video 1</a>
+<a data-fancybox='gallery' data-options='{&quot;touch&quot;:false}' id="fv_flowplayer_115a93a5af442650797905ae63ef569b_lightbox_starter" title='Video 1' class="fv-player-lightbox-link" href="#" data-src="#wpfp_115a93a5af442650797905ae63ef569b_container">Video 1</a>
 HTML;
     $this->assertEquals( $this->fix_newlines($sample), $this->fix_newlines($output) );
 
@@ -164,7 +164,7 @@ HTML;
   public function testPlaylistText() {
     $output = apply_filters( 'the_content', '[fvplayer '.$this->shortcode_body.' lightbox="true;text"]' );
     $sample = <<< HTML
-<ul class="fv-player-lightbox-text-playlist" rel="wpfp_338ee74dbab365544f456c8327b33616_container"><li><a data-fancybox='gallery' data-options='{"touch":false}' href="#wpfp_338ee74dbab365544f456c8327b33616_container" class="fv-player-lightbox-link" title="Video 1">Video 1</a></li><li><a href="#" class="fv-player-lightbox-link" title="Video 2">Video 2</a></li><li><a href="#" class="fv-player-lightbox-link" title="Video 3">Video 3</a></li></ul>
+<ul class="fv-player-lightbox-text-playlist" rel="wpfp_338ee74dbab365544f456c8327b33616_container"><li><a data-fancybox='gallery' data-options='{&quot;touch&quot;:false}' href="#wpfp_338ee74dbab365544f456c8327b33616_container" class="fv-player-lightbox-link" title="Video 1">Video 1</a></li><li><a href="#" class="fv-player-lightbox-link" title="Video 2">Video 2</a></li><li><a href="#" class="fv-player-lightbox-link" title="Video 3">Video 3</a></li></ul>
 HTML;
     $this->assertEquals( $this->fix_newlines($sample), $this->fix_newlines($output) );
 
