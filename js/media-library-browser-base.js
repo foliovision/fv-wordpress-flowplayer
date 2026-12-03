@@ -1134,10 +1134,14 @@ var fv_flowplayer_media_browser_tabs = ( function( $ ) {
 
       routerView.set( tabId, item );
 
-      item.$el.addClass( classes );
+      // Full name for the tooltip as s3-browser.css shortens long tab names
+      item.$el.addClass( classes ).attr( 'title', tab.text );
     }
 
     tab.$el = item.$el;
+
+    // Lets CSS target the WordPress Media Library frames which have FV Player tabs
+    frame.$el.addClass( 'fv-player-media-frame' );
 
     return item;
   }
@@ -1156,6 +1160,8 @@ var fv_flowplayer_media_browser_tabs = ( function( $ ) {
     if ( routerView && routerView.get( tabId ) ) {
       routerView.select( tabId );
     }
+
+    scroll_active_tab_into_view( frame );
 
     frame.$el.find( '.media-frame-content' ).attr( 'aria-labelledby', tabId );
 
@@ -1200,6 +1206,44 @@ var fv_flowplayer_media_browser_tabs = ( function( $ ) {
     return tab.loader.call( tab.$el ? tab.$el[0] : null );
   }
 
+  /**
+   * Marks the router edges which hide more tabs, s3-browser.css fades them out.
+   */
+  function update_router_overflow( frame ) {
+    var router = frame.$el.find( '.media-router' )[0];
+    if ( ! router ) {
+      return;
+    }
+
+    router.classList.toggle( 'fv-overflow-left', router.scrollLeft > 0 );
+    router.classList.toggle( 'fv-overflow-right', router.scrollLeft + router.clientWidth < router.scrollWidth - 1 );
+  }
+
+  /**
+   * Scrolls the router so that the active tab is visible and not under the 40px fade of s3-browser.css.
+   * Not using scrollIntoView() as it could also scroll the modal or the page.
+   */
+  function scroll_active_tab_into_view( frame ) {
+    var router = frame.$el.find( '.media-router' )[0],
+      active = router && router.querySelector( '.media-menu-item.active' ),
+      fade = 40;
+
+    if ( active ) {
+      // .media-router has position: relative, so it is the offsetParent of the tabs
+      var left = active.offsetLeft - fade,
+        right = active.offsetLeft + active.offsetWidth + fade - router.clientWidth;
+
+      // Browser clamps the value to the scrollable range
+      if ( left < router.scrollLeft ) {
+        router.scrollLeft = left;
+      } else if ( right > router.scrollLeft ) {
+        router.scrollLeft = right;
+      }
+    }
+
+    update_router_overflow( frame );
+  }
+
   function hook_frame( frame ) {
     if ( frame.fv_player_media_browser_tabs ) {
       return;
@@ -1217,6 +1261,32 @@ var fv_flowplayer_media_browser_tabs = ( function( $ ) {
 
       if ( typeof( routerView.update ) == 'function' ) {
         routerView.update();
+      }
+    } );
+
+    // The tabs are a single scrollable row, see .fv-player-media-frame .media-router in s3-browser.css
+    var frameEl = frame.$el[0];
+
+    frameEl.addEventListener( 'scroll', function( e ) {
+      if ( e.target.classList && e.target.classList.contains( 'media-router' ) ) {
+        update_router_overflow( frame );
+      }
+    }, true );
+
+    // Scroll the tabs with the vertical mouse wheel too, as the scrollbar is hidden
+    frameEl.addEventListener( 'wheel', function( e ) {
+      var router = e.target.closest && e.target.closest( '.media-router' );
+      if ( ! router || router.scrollWidth <= router.clientWidth || Math.abs( e.deltaX ) > Math.abs( e.deltaY ) ) {
+        return;
+      }
+
+      router.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }, { passive: false } );
+
+    $( window ).on( 'resize', function() {
+      if ( frame.$el.is( ':visible' ) ) {
+        scroll_active_tab_into_view( frame );
       }
     } );
 
@@ -1283,6 +1353,7 @@ var fv_flowplayer_media_browser_tabs = ( function( $ ) {
 
       // One of the WordPress tabs, like Upload files or Media Library
       } else if ( 'activate' == action ) {
+        scroll_active_tab_into_view( frame );
         frame.$el.removeClass( 'fv-player-media-tab-active' );
         fv_flowplayer_media_browser_disable_drag_drop( false );
         fv_flowplayer_media_browser_show_upload( '' );

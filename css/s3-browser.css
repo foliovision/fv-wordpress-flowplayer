@@ -330,6 +330,47 @@
 	margin-bottom: 0;
 }
 
+/*
+ * Media Library tabs: WordPress floats them in a 36px high row, so with our tabs they would wrap over the content.
+ * Keep them in a single row which scrolls sideways, media-library-browser-base.js keeps the active tab in view
+ * and adds fv-overflow-left/right to fade out the edges which hide more tabs.
+ */
+.fv-player-media-frame .media-router {
+	display: flex;
+	overflow-x: auto;
+	overflow-y: hidden;
+	padding-top: 1px; /* room for the top border of the active tab, it has margin-top: -1px */
+	margin-top: -1px;
+	scrollbar-width: none;
+}
+.fv-player-media-frame .media-router::-webkit-scrollbar {
+	display: none;
+}
+.fv-player-media-frame .media-router .media-menu-item {
+	float: none;
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+.fv-player-media-frame .media-router .media-menu-item:focus {
+	box-shadow: none;
+	color: unset;
+}
+/* Long tab names like "Peertube: video.example.com" */
+.fv-player-media-frame .media-router .fv-player-media-tab {
+	max-width: 200px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.fv-player-media-frame .media-router.fv-overflow-right {
+	mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+}
+.fv-player-media-frame .media-router.fv-overflow-left {
+	mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
+}
+.fv-player-media-frame .media-router.fv-overflow-left.fv-overflow-right {
+	mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+}
+
 .attachments-browser .s3-media-toolbar .media-toolbar-secondary .spinner {
 	float: none;
 	margin: 0 4px;
