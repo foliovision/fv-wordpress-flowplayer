@@ -459,11 +459,11 @@ function fv_flowplayer_init_media_uploader( options ) {
     $targetDiv.append( $buttons );
 
     var upload_interface = '<div class="' + progressWrapClasses + '">'
-      + '<div class="' + progressTextClasses + '"></div>'
       + '<div class="' + progressEnclosureClasses + '">'
       + '<div class="' + progressBarClasses + '"></div>'
       + '<div class="' + progressNumberClasses + '"></div>'
       + '</div>'
+      + '<div class="' + progressTextClasses + '"></div>'
       + '</div>';
 
     $targetDiv.append( upload_interface );

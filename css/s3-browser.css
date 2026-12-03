@@ -310,12 +310,17 @@
 	box-sizing: border-box;
 	display: flex;
 	align-items: center;
+	gap: 10px;
 }
 .media-frame.fv-player-media-tab-active .media-frame-toolbar .media-toolbar-secondary,
 .media-frame.fv-player-media-tab-active .media-frame-toolbar .media-toolbar-primary {
 	display: flex;
 	align-items: center;
 	height: auto;
+}
+/* Let the upload progress shrink instead of running into the Choose button */
+.media-frame.fv-player-media-tab-active .media-frame-toolbar .media-toolbar-secondary {
+	min-width: 0;
 }
 .media-frame.fv-player-media-tab-active .media-frame-toolbar .media-toolbar-primary {
 	margin-left: auto;
