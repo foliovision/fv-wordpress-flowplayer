@@ -359,6 +359,12 @@ Thank you for being part of the HMTL 5 mobile video revolution!
 
 == Changelog ==
 
+= 7.5.59.7212 - 2026-12-03 =
+
+* Security: Improve popup and overlay shortcode arg sanitization - thanks to viethoang2508
+* Security: Lightbox: Avoid stored XSS using splash argument
+* Security: Enable profile videos: Do not render user profile videos for admins in wp-admin
+
 = 7.5.58.7212 - 2026-11-18 =
 
 * Security: Avoid unauthenticated XSS via inline onclick handlers (CVE-2026-121985), if using "Parse Vimeo and YouTube links" setting
