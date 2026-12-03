@@ -210,9 +210,16 @@ The problem is probably in AdBlock. If it's active, the overlay ads will be bloc
 
 == Changelog ==
 
-= 8.2.2 - TBA =
+= 8.2.2 - 2026-12-03 =
 
+* Media Library: List view, you can toggle between Grid and List display of videos
+* Bugfix: Tutor LMS: Fix FV Player Editor Media Library tabs missing
+* Bugfix: Vertical videos: Fix controlbar width to not hide subtitles button
+* Security: Avoid Stored XSS via URL-encoded video source used as the fallback video caption in the FV Player list
+* Security: Front-end editor: Shortcode arguments hardening
 * Security: Improve popup and overlay shortcode arg sanitization - thanks to viethoang2508
+* Security: Lightbox: Avoid stored XSS using splash argument
+* Security: Parse Vimeo and YouTube links: Only allow [fvplayer] and [flowplayer] shortcodes
 
 = 8.2.1 - 2026-11-12 =
 
