@@ -19,9 +19,9 @@ class FV_Player_Bunny_Stream_Browser extends FV_Player_Media_Browser {
         'nonce' => wp_create_nonce( $this->ajax_action_name )
       ));
 
-      do_action( 'fv_player_media_browser_enqueue_base_uploader_css' );
+      parent::include_media_uploader_assets();
 
-      wp_enqueue_script( 'fv-player-bunny_stream-upload', plugins_url( 'js/bunny_stream-upload.js', dirname(__FILE__) ), array( 'flowplayer-browser-base' ), filemtime( dirname(__FILE__).'/../js/bunny_stream-upload.js' ), true );
+      wp_enqueue_script( 'fv-player-bunny_stream-upload', plugins_url( 'js/bunny_stream-upload.js', dirname(__FILE__) ), array( 'flowplayer-browser-base', 'fv-player-media-uploader-base' ), filemtime( dirname(__FILE__).'/../js/bunny_stream-upload.js' ), true );
       wp_localize_script( 'fv-player-bunny_stream-upload', 'fv_player_bunny_stream_upload_settings', array(
         'upload_button_text' => __('Upload to Bunny Stream', 'fv-player-bunny_stream'),
         'lib_id' => $fv_fp->_get_option( array('bunny_stream','lib_id') ),

@@ -1,25 +1,38 @@
-.fv-player-upload_buttons {
-    padding-top: 20px;
-}
-.fv-player-upload_buttons:after {
-    content: '';
-    clear: both;
-    display: block;
-}
-.fv-player-upload_buttons .fv-player-s3-upload-cancel-btn, .fv-player-upload_buttons .fv-player-s3-upload-file-input, .fv-player-upload_buttons input[type="file"] {
+.fv-player-upload_buttons .fv-player-s3-upload-cancel-btn,
+.fv-player-upload_buttons .fv-player-upload-cancel-btn,
+.fv-player-upload_buttons .fv-player-s3-upload-file-input,
+.fv-player-upload_buttons .fv-player-upload-file-input,
+.fv-player-upload_buttons input[type="file"] {
     display: none;
 }
 
-.fv-player-s3-upload-buttons, .fv-player-upload-buttons {
-    float: left;
-}
-.fv-player-s3-upload-progress, .fv-player-upload-progress,
+/*
+ * Buttons, progress bar and status text in one vertically centered row, s3-browser.css centers that row in the Media Library footer.
+ * The inline style="display: none" of the inactive tabs still wins over display: flex.
+ */
+.fv-player-upload_buttons,
+.fv-player-s3-upload-buttons, .fv-player-upload-buttons,
 .fv-player-s3-upload-wrap, .fv-player-upload-wrap {
-    float: right;
+    display: flex;
+    align-items: center;
 }
 
-.fv-player-s3-upload-buttons .button, .fv-player-upload-buttons .button {
-    margin-top: -5px;
+/* Let the progress bar shrink on narrow screens instead of running into the Choose button */
+.fv-player-upload_buttons,
+.fv-player-s3-upload-wrap, .fv-player-upload-wrap {
+    min-width: 0;
+}
+.fv-player-s3-upload-buttons, .fv-player-upload-buttons {
+    flex-shrink: 0;
+}
+.fv-player-s3-upload-progress, .fv-player-upload-progress {
+    white-space: nowrap;
+}
+
+/* WordPress buttons.css adds margin-bottom: 4px to .wp-core-ui .button below 782px, which would push our buttons 2px above the Choose button */
+.fv-player-upload_buttons .fv-player-s3-upload-buttons .button,
+.fv-player-upload_buttons .fv-player-upload-buttons .button {
+    margin-bottom: 0;
 }
 
 .fv-player-s3-upload-buttons input, .fv-player-s3-upload-buttons .button, .fv-player-s3-upload-progress-enclosure,
@@ -27,13 +40,15 @@
     margin-right: 10px;
 }
 
+.fv-player-upload-buttons input[type=checkbox] {
+    margin: 0 1em 0 .5em;
+}
+
 .fv-player-s3-upload-progress-enclosure, .fv-player-upload-progress-enclosure {
     display: none;
     position:relative;
     height: 23px;
     width: 350px;
-    margin-top: -2px;
-    float: right;
     overflow: hidden;
     background-color: #f5f5f5;
     border-radius: 4px;

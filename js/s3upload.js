@@ -28,6 +28,12 @@ function S3MultiUpload( file, options ) {
     };
     this.sendBackData = null;
     this.uploadXHR = [];
+    this.validationXHR = null;
+    this.createXHR = null;
+    this.completeXHR = null;
+    this.retryTimers = [];
+    this.lastProgressUpdate = 0;
+    this.folder = ( options && typeof options.folder === 'string' && options.folder.length ) ? options.folder : null;
     // Progress monitoring
     this.byterate = []
     this.lastUploadedSize = []
@@ -110,7 +116,7 @@ S3MultiUpload.prototype.validateFile = function() {
     formData.append('file_info', JSON.stringify(this.fileInfo));
     formData.append('nonce', window.fv_player_s3_uploader.validate_file_nonce || '');
 
-    jQuery.ajax({
+    this.validationXHR = jQuery.ajax({
         url: self.SERVER_LOC,
         type: 'POST',
         data: formData,
@@ -119,7 +125,7 @@ S3MultiUpload.prototype.validateFile = function() {
         xhr: function() {
             var xhr = new window.XMLHttpRequest();
             xhr.upload.addEventListener('progress', function(e) {
-                if (e.lengthComputable) {
+                if (e.lengthComputable && !self.uploadStopped) {
                     var percentComplete = (e.loaded / e.total) * 100;
                     self.onValidationProgress(percentComplete);
                 }
@@ -127,6 +133,10 @@ S3MultiUpload.prototype.validateFile = function() {
             return xhr;
         }
     }).done(function(data) {
+        self.validationXHR = null;
+        if ( self.uploadStopped ) {
+            return;
+        }
         if ( data.file_analysis ) {
             
             if ( data.file_analysis.duration ) {
@@ -170,6 +180,10 @@ S3MultiUpload.prototype.validateFile = function() {
             self.createMultipartUpload();
         }
     }).fail( function(jqXHR, textStatus, errorThrown) {
+        self.validationXHR = null;
+        if ( self.uploadStopped ) {
+            return;
+        }
         // Try to extract as much info as possible from the jqXHR object
         var errorMsg = 'Validation request failed: ' + textStatus;
 
@@ -260,23 +274,28 @@ S3MultiUpload.prototype.validateFile = function() {
  */
 S3MultiUpload.prototype.createMultipartUpload = function() {
     var self = this;
+    var targetFolder = self.folder !== null
+      ? self.folder
+      : ( window.fv_player_media_browser ? fv_player_media_browser.get_current_folder() : '' );
 
-    if( window.fv_player_media_browser && fv_player_media_browser.get_current_folder() === 'Home/' ) { // root folder
-      self.fileInfo.name =  fv_player_media_browser.get_current_folder() + self.fileInfo.name
-    } else if ( window.fv_player_media_browser && fv_player_media_browser.get_current_folder() ) { // nested folder
-      self.fileInfo.name =  fv_player_media_browser.get_current_folder() + '/' + self.fileInfo.name
+    if ( targetFolder ) {
+      self.fileInfo.name = targetFolder.replace( /\/+$/, '' ) + '/' + self.fileInfo.name;
     } else {
       // TODO: Make sure this cannot be changed by the user.
-      self.fileInfo.name =  'frontend/' + self.fileInfo.name
+      self.fileInfo.name = 'frontend/' + self.fileInfo.name;
     }
 
     // TODO: Force some folder for user uploads
 
-    jQuery.post(self.SERVER_LOC, {
+    this.createXHR = jQuery.post(self.SERVER_LOC, {
         action: 'create_multiupload',
         fileInfo: self.fileInfo,
         nonce: this.create_multiupload_nonce
     }).done(function(data) {
+        self.createXHR = null;
+        if ( self.uploadStopped ) {
+          return;
+        }
         if( data.error ) {
           self.onServerError('create', null, data.error, null);
         } else {
@@ -284,6 +303,10 @@ S3MultiUpload.prototype.createMultipartUpload = function() {
           self.uploadParts();
         }
     }).fail(function(jqXHR, textStatus, errorThrown) {
+        self.createXHR = null;
+        if ( self.uploadStopped ) {
+          return;
+        }
         self.onServerError('create', jqXHR, textStatus, errorThrown);
     });
 };
@@ -322,9 +345,27 @@ S3MultiUpload.prototype.uploadParts = function() {
         }));
     }
 
+    var self = this;
     jQuery.when.apply(null, promises)
-     .then(this.sendAll.bind(this), this.onServerError)
-     .done(this.onPrepareCompleted);
+     .then(
+       function() {
+         if ( self.uploadStopped ) {
+           return;
+         }
+         self.sendAll.apply( self, arguments );
+       },
+       function( jqXHR, textStatus, errorThrown ) {
+         if ( self.uploadStopped ) {
+           return;
+         }
+         self.onServerError( 'part', jqXHR, textStatus, errorThrown );
+       }
+     )
+     .done(function() {
+       if ( ! self.uploadStopped ) {
+         self.onPrepareCompleted();
+       }
+     });
 };
 
 /**
@@ -405,12 +446,13 @@ S3MultiUpload.prototype.sendToS3 = function(data, blob, index) {
                 }
 
                 // Keep this slot occupied while retrying the same part.
-                setTimeout(function () {
+                var retryTimer = setTimeout(function () {
                     if ( self.uploadStopped ) {
                         return;
                     }
                     self.sendToS3(data, blob, index);
                 }, self.retryBackoffTimeout * self.chunkRetries[url]);
+                self.retryTimers.push( retryTimer );
             } else {
                 self.uploadStopped = true;
                 self.partsInFlight--;
@@ -449,10 +491,13 @@ S3MultiUpload.prototype.sendToS3 = function(data, blob, index) {
                 self.lastUploadedTime[index]=new Date().getTime();
                 self.lastUploadedSize[index]=self.loaded[index];
             }
-            // Only send update to user once, regardless of how many
-            // parallel XHRs we have (unless the first one is over).
-            if (index==0 || self.total[0]==self.loaded[0])
+            // Throttle progress updates across parallel part XHRs without starving
+            // updates if part 0 stalls or finishes early.
+            var now = new Date().getTime();
+            if ( now - self.lastProgressUpdate > 50 || e.loaded === size ) {
+                self.lastProgressUpdate = now;
                 self.updateProgress();
+            }
         }
     };
     request.open('PUT', url, true);
@@ -465,6 +510,24 @@ S3MultiUpload.prototype.sendToS3 = function(data, blob, index) {
 S3MultiUpload.prototype.cancel = function() {
     var self = this;
     this.uploadStopped = true;
+    for (var t = 0; t < this.retryTimers.length; ++t) {
+        clearTimeout( this.retryTimers[t] );
+    }
+    this.retryTimers = [];
+
+    if ( this.validationXHR && typeof this.validationXHR.abort === 'function' ) {
+        this.validationXHR.abort();
+        this.validationXHR = null;
+    }
+    if ( this.createXHR && typeof this.createXHR.abort === 'function' ) {
+        this.createXHR.abort();
+        this.createXHR = null;
+    }
+    if ( this.completeXHR && typeof this.completeXHR.abort === 'function' ) {
+        this.completeXHR.abort();
+        this.completeXHR = null;
+    }
+
     for (var i=0; i<this.uploadXHR.length; ++i) {
         if ( ! this.uploadXHR[i] ) {
             continue;
@@ -472,13 +535,16 @@ S3MultiUpload.prototype.cancel = function() {
         this.uploadXHR[i].aborted = true;
         this.uploadXHR[i].abort();
     }
-    jQuery.post(self.SERVER_LOC, {
-        action: 'multiupload_abort',
-        sendBackData: self.sendBackData,
-        nonce: this.multiupload_abort_nonce
-    }).done(function(data) {
 
-    });
+    if ( self.sendBackData && self.multiupload_abort_nonce ) {
+        jQuery.post(self.SERVER_LOC, {
+            action: 'multiupload_abort',
+            sendBackData: self.sendBackData,
+            nonce: self.multiupload_abort_nonce
+        }).done(function() {
+
+        });
+    }
 };
 
 /**
@@ -487,29 +553,41 @@ S3MultiUpload.prototype.cancel = function() {
 S3MultiUpload.prototype.completeMultipartUpload = function() {
     var self = this;
 
-    if (this.completed) return;
+    if (this.completed || this.uploadStopped) return;
 
     self.completed = true; // prevent multiple calls to this function
 
-    jQuery.post(self.SERVER_LOC, {
+    this.completeXHR = jQuery.post(self.SERVER_LOC, {
         action: 'multiupload_complete',
         sendBackData: self.sendBackData,
         nonce: this.multiupload_complete_nonce
     }).done(function(data) {
+        self.completeXHR = null;
+        if ( self.uploadStopped ) {
+            return;
+        }
         self.onUploadCompleted(data);
         self.completeErrors = 1;
 
     }).fail(function(jqXHR, textStatus, errorThrown) {
+        self.completeXHR = null;
+        if ( self.uploadStopped ) {
+            return;
+        }
         // if we had an error, retry and only show error if at least 3 completion requests fail
-        if ( this.completeErrors++ > 3 ) {
+        if ( self.completeErrors++ > 3 ) {
             self.onServerError('complete', jqXHR, textStatus, errorThrown);
             self.completeErrors = 1;
             self.completed = true;
         } else {
-            setTimeout( function() {
+            var retryTimer = setTimeout( function() {
+                if ( self.uploadStopped ) {
+                    return;
+                }
                 self.completed = false;
                 self.completeMultipartUpload();
-            } , this.completeErrors * this.retryBackoffTimeout );
+            }, self.completeErrors * self.retryBackoffTimeout );
+            self.retryTimers.push( retryTimer );
         }
     });
 };
@@ -591,3 +669,10 @@ S3MultiUpload.prototype.onValidationProgress = function(percentComplete) {};
  * @param {object} data Response data from validation server
  */
 S3MultiUpload.prototype.onValidationSuccess = function(data) {};
+
+/**
+ * Override this method to handle file validation errors
+ *
+ * @param {string} error Error message from validation
+ */
+S3MultiUpload.prototype.onValidationError = function(error) {};
