@@ -567,7 +567,7 @@ function fv_flowplayer_browser_browse(data, options) {
             + '<a class="folders">'
             + '<span class="icon folder"></span>'
             + '<div class="filename">'
-            + '<div class="label"></div>'
+            + '<div class="fv-player-browser-filename-label"></div>'
             + '</div>'
             + '</a>'
             + '</div>'
