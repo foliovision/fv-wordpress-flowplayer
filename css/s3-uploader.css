@@ -26,6 +26,19 @@
     margin-top: -5px;
 }
 
+/* Center the buttons in the 60px Media Library footer, as the button height differs between WordPress versions */
+.media-frame-toolbar .fv-player-upload_buttons .fv-player-s3-upload-buttons,
+.media-frame-toolbar .fv-player-upload_buttons .fv-player-upload-buttons {
+	display: flex;
+	align-items: center;
+	height: 60px;
+	margin-top: -20px;
+}
+.media-frame-toolbar .fv-player-upload_buttons .fv-player-s3-upload-buttons .button,
+.media-frame-toolbar .fv-player-upload_buttons .fv-player-upload-buttons .button {
+	margin-top: 0;
+}
+
 .fv-player-s3-upload-buttons input, .fv-player-s3-upload-buttons .button, .fv-player-s3-upload-progress-enclosure,
 .fv-player-upload-buttons input, .fv-player-upload-buttons .button, .fv-player-upload-progress-enclosure {
     margin-right: 10px;
