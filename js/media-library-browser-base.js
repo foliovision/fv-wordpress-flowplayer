@@ -1154,6 +1154,9 @@ var fv_flowplayer_media_browser_tabs = ( function( $ ) {
 
     set_choose_button_disabled( true );
 
+    // Lets CSS target the WordPress Media Library frame only while one of FV Player tabs is active
+    frame.$el.addClass( 'fv-player-media-tab-active' );
+
     if ( ! tab.standalone ) {
       fv_flowplayer_media_browser_disable_drag_drop( true );
       fv_flowplayer_media_browser_show_upload( tabId );
@@ -1266,6 +1269,7 @@ var fv_flowplayer_media_browser_tabs = ( function( $ ) {
 
       // One of the WordPress tabs, like Upload files or Media Library
       } else if ( 'activate' == action ) {
+        frame.$el.removeClass( 'fv-player-media-tab-active' );
         fv_flowplayer_media_browser_disable_drag_drop( false );
         fv_flowplayer_media_browser_show_upload( '' );
       }
