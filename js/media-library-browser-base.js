@@ -511,11 +511,11 @@ function fv_flowplayer_browser_browse(data, options) {
       + '<div class="thumbnail">'
       + '<span class="icon folder"></span>'
       + '<div class="filename">'
-      + '<div>' + escapeHTML(newFolderLabel) + '</div>'
+      + '<div class="fv-player-browser-filename-label"></div>'
       + '</div>'
       + '</div>'
       + '<div class="fv-list-details">'
-      + '<div class="fv-list-cell fv-list-col-name fv-list-span-all">' + escapeHTML(newFolderLabel) + '</div>'
+      + '<div class="fv-list-cell fv-list-col-name fv-list-span-all"></div>'
       + '</div>'
       + '</div></li>').on('click', function() {
         var folder_name = prompt("Please enter folder name");
@@ -523,6 +523,8 @@ function fv_flowplayer_browser_browse(data, options) {
           addFolderAjax(jQuery(this), folder_name, options);
         }
       })
+
+      new_folder.find( '.fv-player-browser-filename-label, .fv-list-col-name' ).text( newFolderLabel );
 
       fileList.append(new_folder);
     }
@@ -543,15 +545,15 @@ function fv_flowplayer_browser_browse(data, options) {
       });
 
       fv_flowplayer_scannedFolders.forEach(function(f) {
-        var name = escapeHTML(f.name).replace(/\/$/,''),
+        var folderName = String( f.name == null ? '' : f.name ).replace(/\/$/,''),
           $folderLi = jQuery(
             '<li class="folders attachment save-ready">'
             + '<div class="attachment-preview js--select-attachment type-video subtype-mp4 landscape">'
             + '<div class="thumbnail">'
-            + '<a href="' + f.path + '" title="' + name + '" class="folders">'
+            + '<a class="folders">'
             + '<span class="icon folder"></span>'
             + '<div class="filename">'
-            + '<div>' + name + '</div>'
+            + '<div class="label"></div>'
             + '</div>'
             + '</a>'
             + '</div>'
@@ -560,14 +562,17 @@ function fv_flowplayer_browser_browse(data, options) {
           ),
           $folderDetails = jQuery( '<div class="fv-list-details"></div>' );
 
+        // User-provided values are set with .attr() and .text(), never put into the HTML string
+        $folderLi.find( 'a.folders' ).attr( { href: safeFolderPath( f.path ), title: folderName } );
+        $folderLi.find( '.fv-player-browser-filename-label' ).text( folderName );
+
         listColumns.forEach( function( col ) {
           var $cell = jQuery( '<div class="fv-list-cell"></div>' ).addClass( 'fv-list-col-' + col.key );
           if ( col.align === 'right' ) {
             $cell.addClass( 'is-right' );
           }
           if ( col.key === 'name' ) {
-            var rawName = String( f.name || '' ).replace( /\/$/, '' );
-            $cell.text( rawName ).attr( 'title', rawName );
+            $cell.text( folderName ).attr( 'title', folderName );
           } else if ( col.key === 'kind' ) {
             $cell.addClass( 'fv-list-muted' ).text( 'Folder' );
           } else {
@@ -631,45 +636,61 @@ function fv_flowplayer_browser_browse(data, options) {
 
     if(fv_flowplayer_scannedFiles.length) {
       fv_flowplayer_scannedFiles.forEach(function(f) {
+        // User-provided values are set with .attr(), .text() and .css(), never put into the HTML string
         var
-          name = escapeHTML(f.name),
-          file = jQuery('<li tabindex="0" role="checkbox" aria-label="' + name + '" aria-checked="false" class="folders attachment save-ready"></li>'),
+          name = String( f.name == null ? '' : f.name ),
+          file = jQuery('<li tabindex="0" role="checkbox" aria-checked="false" class="folders attachment save-ready"></li>').attr( 'aria-label', name ),
           isPicture = name.match(/\.(jpg|jpeg|png|gif)$/),
-          icon = '';
+          hideName = !!( isPicture || (options && options.noFileName) ),
+          splash = safeImageUrl( f.splash ),
+          $icon;
 
-        if( f.splash ) {
-          icon = '<img src="' + f.splash + '" draggable="false" class="icon thumb" title="' + name + '" loading="lazy" />';
+        if( splash ) {
+          $icon = jQuery('<img draggable="false" class="icon thumb" loading="lazy" />').attr( { src: splash, title: name } );
         } else {
           var fileType = name.split('.');
+          $icon = jQuery('<span class="icon file"></span>');
           if( fileType.length > 1 ) {
             fileType = fileType[fileType.length-1];
-            icon = '<span class="icon file f-'+fileType+'" >.'+fileType+'</span>';
-          } else {
-            icon = '<span class="icon file"></span>';
+            $icon.addClass( 'f-' + fileType ).text( '.' + fileType );
           }
         }
 
-        var progress = '';
-        // prepend processing progress DIVs, if needed
+        var $preview = jQuery('<div class="attachment-preview js--select-attachment type-video subtype-mp4 landscape">'
+          + '<div class="thumbnail">'
+          + '<div class="filename">'
+          + '<div class="fv-player-browser-filename-label"></div>'
+          + '</div>'
+          + '</div>'
+          + '</div>'),
+          $thumbnail = $preview.children('.thumbnail');
+
+        if ( options && options.extraAttachmentClass ) {
+          $preview.addClass( options.extraAttachmentClass );
+        }
+        if ( hideName ) {
+          $thumbnail.attr( 'title', name );
+        }
+        $thumbnail.prepend( $icon );
+        $thumbnail.children('.filename').toggleClass( 'hidden', hideName ).children('.fv-player-browser-filename-label').text( name );
+
+        // append processing progress DIVs, if needed
         if ( f.extra && ( f.extra.percentage || f.extra.encoding_job_status == 'error' ) ) {
           if ( f.extra.percentage ) {
             var percentage = f.extra.percentage;
             if( parseInt(percentage) < 5 ) percentage = 5+'%';
-            progress += '<div class="thumbnail-status">' + ( f.extra.encoding_job_status == 'playable' ? 'Playable' : 'Processing' ) + '</div><div class="thumbnail-progress"><div class="thumbnail-progress-marker" style="width: '+percentage+'"></div></div>';
+            $thumbnail.append(
+              jQuery('<div class="thumbnail-status"></div>').text( f.extra.encoding_job_status == 'playable' ? 'Playable' : 'Processing' ),
+              jQuery('<div class="thumbnail-progress"></div>').append(
+                jQuery('<div class="thumbnail-progress-marker"></div>').css( 'width', String( percentage ) )
+              )
+            );
           } else {
-            progress += '<div class="thumbnail-status-error">Error</div>';
+            $thumbnail.append('<div class="thumbnail-status-error">Error</div>');
           }
         }
 
-        file.append('<div class="attachment-preview js--select-attachment type-video subtype-mp4 landscape' + (options && options.extraAttachmentClass ? ' ' + options.extraAttachmentClass : '') + '">'
-          + '<div class="thumbnail"' + (isPicture || (options && options.noFileName) ? ' title="' + name + '"' : '') + '>'
-          + icon
-          + '<div class="filename' + (isPicture || (options && options.noFileName) ? ' hidden' : '') + '">'
-          + '<div>' + name + '</div>'
-          + '</div>'
-          + progress
-          + '</div>'
-          + '</div>' +
+        file.append( $preview,
           '<button type="button" class="check" tabindex="0">' +
           '<span class="media-modal-icon"></span>' +
           '<span class="screen-reader-text">Deselect</span>' +
@@ -708,31 +729,34 @@ function fv_flowplayer_browser_browse(data, options) {
     }
 
     // Generate the breadcrumbs
-    var url = '';
+    var crumbs = [];
     if (filemanager.hasClass('searching')) {
-      url = '<span>Search results: </span>';
+      crumbs.push( jQuery('<span></span>').text('Search results: ') );
       fileList.removeClass('animated');
     } else {
       fileList.addClass('animated');
 
-      var right_arrow =  '<span class="arrow_sign">→</span> ';
       breadcrumbsUrls.forEach(function (u, i) {
-        var name = u.replace(/\/$/,'').split('/');
+        var name = String( u == null ? '' : u ).replace(/\/$/,'').split('/');
         if( name.length > 1 ) {
           name.forEach(function (n, k) {
             var path = '';
             for( var j=0; j<k+1; j++ ) {
               path += name[j]+'/';
             }
-            url += '<a href="'+path+'"><span class="folderName">'+n+'</span></a>';
-            if( k < name.length-1 ) url += right_arrow;
+            crumbs.push(
+              jQuery('<a></a>').attr( 'href', safeFolderPath( path ) ).append( jQuery('<span class="folderName"></span>').text( n ) )
+            );
+            if( k < name.length-1 ) {
+              crumbs.push( jQuery('<span class="arrow_sign">→</span>'), document.createTextNode(' ') );
+            }
           });
         }
 
       });
     }
 
-    breadcrumbs.text('').append(url);
+    breadcrumbs.empty().append(crumbs);
     fileList.show();
     fv_flowplayer_media_browser_setColumns();
     fileList.hide().fadeIn();
@@ -760,11 +784,18 @@ function fv_flowplayer_browser_browse(data, options) {
     }
   }
 
-  // This function escapes special html characters in names
-  function escapeHTML(text) {
-    return text.replace(/\&/g,'&amp;').replace(/\</g,'&lt;').replace(/\>/g,'&gt;');
+  // Folder paths are kept in the href attribute, do not let it become a script link
+  function safeFolderPath( path ) {
+    path = String( path == null ? '' : path );
+    return /^\s*(javascript|data|vbscript)\s*:/i.test( path ) ? '' : path;
   }
 
+}
+
+// Only http(s) and protocol-relative image URLs are allowed for thumbnails
+function safeImageUrl( url ) {
+  url = String( url == null ? '' : url ).trim();
+  return /^(https?:)?\/\//i.test( url ) ? url : '';
 }
 
 /*
@@ -1900,7 +1931,7 @@ jQuery( function($) {
             .addClass('selected details');
 
           var
-            $filenameDiv = $e.find('.filename div'),
+            $filenameDiv = $e.find('.filename .fv-player-browser-filename-label'),
             extra = $filenameDiv.data('extra') || {},
             $sidebar = $frame.find('.media-sidebar');
 
@@ -1923,28 +1954,28 @@ jQuery( function($) {
               linkStr = String($filenameDiv.data('link') || ''),
               isPicture = linkStr.match(/\.(jpg|jpeg|png|gif)$/),
               splashValue = getFileSplashImage( locateSplashFileObjectForMediaFileHref( linkStr ) ),
-              splash = (isPicture ? $e.find('.icon').get(0).outerHTML : '<img src="' + splashValue + '" draggable="false" class="icon thumb" loading="lazy" />');
+              $splash;
 
             // if we didn't find a splash image for a media file,
             // use its icon
-            if (!splashValue) {
-              splash = $e.find('.icon').get(0).outerHTML;
+            splashValue = safeImageUrl( splashValue );
+            if ( splashValue && !isPicture ) {
+              $splash = jQuery('<img draggable="false" class="icon thumb" loading="lazy" />').attr( 'src', splashValue );
+            } else {
+              $splash = $e.find('.icon').first().clone();
             }
 
-            // show info about the file in right sidebar
+            // show info about the file in right sidebar, values are set with .text() and .val() below
             $sidebar.html('<div tabindex="0" class="attachment-details save-ready" style="overflow: visible">\n' +
               '\t\t<h2>Media Details</h2>\n' +
               '\t\t<div class="attachment-info">\n' +
-              '\t\t\t<div class="thumbnail thumbnail-image">\n' +
-              '\t\t\t\t\n' +
-              '\t\t\t\t\t' + splash + '\n' +
-              '\t\t\t\t\n' +
-              '\t\t\t</div>\n' +
+              '\t\t\t<div class="thumbnail thumbnail-image"></div>\n' +
               '\t\t\t<div class="details">\n' +
-              '\t\t\t\t<div class="filename">' + $filenameDiv.text() + '</div>\n' +
-              '\t\t\t\t<div class="uploaded">' + ($filenameDiv.data('modified') != 'undefined' ? $filenameDiv.data('modified') : fSizeFormatted) + '</div>\n' +
+              '\t\t\t\t<div class="filename"></div>\n' +
+              '\t\t\t\t<div class="uploaded"></div>\n' +
               '\n' +
-              '\t\t\t\t<div class="file-size">' + (!fSizeTextual ? (fSizeFormatted ? fSizeFormatted : fDuration) : '') + '</div>\n' +
+              '\t\t\t\t<div class="file-size"></div>\n' +
+              // displayData is HTML generated by the plugin, not a value from the video host
               (fExtraDisplayData ? '\t\t\t\t<div class="uploaded"><br /><strong><em>' + fExtraDisplayData + '</em></strong></div>\n' : '') +
               '\t\t\t</div>\n' +
               ( ( splashValue && isPicture ) ? '<div><i>Found matching splash screen image</i></div>' : '') +
@@ -1954,10 +1985,17 @@ jQuery( function($) {
               '\t\t\n' +
               '\t\t\t<label class="setting" data-setting="url">\n' +
               '\t\t\t<span class="name">Copy Link</span>\n' +
-              '\t\t\t<input type="text" value="' + linkStr + '" readonly="">\n' +
+              '\t\t\t<input type="text" readonly="">\n' +
               '\t\t</label>\n' +
               '\t\t' + ( (extra && extra.trailer_src != undefined ) ? '<button type="button" class="button media-button trailer-button-select">Select Trailer</button>' : '' ) +
               '\t</div>');
+
+            var modified = $filenameDiv.data('modified');
+            $sidebar.find( '.thumbnail-image' ).append( $splash );
+            $sidebar.find( '.details > .filename' ).text( $filenameDiv.text() );
+            $sidebar.find( '.details > .uploaded' ).first().text( modified != 'undefined' && modified != null ? modified : fSizeFormatted );
+            $sidebar.find( '.details > .file-size' ).text( !fSizeTextual ? (fSizeFormatted ? fSizeFormatted : fDuration) : '' );
+            $sidebar.find( 'label[data-setting="url"] input' ).val( linkStr );
           }
 
           // if this item is unselectable (i.e. a Coconut job that errored-out or encoding job that's still being processed externally), disable the Choose button
