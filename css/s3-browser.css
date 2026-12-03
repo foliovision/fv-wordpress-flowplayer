@@ -300,9 +300,29 @@
 	min-width: 0;
 }
 
-/* WordPress 7.1 makes .media-toolbar-secondary a 2x2 grid, which doubles the height of the footer with our upload buttons */
-.media-frame.fv-player-media-tab-active .media-frame-toolbar .media-toolbar-secondary {
-	display: block;
+/*
+ * Core WordPress changes the Media Library footer button sizes and margins between versions.
+ * When one of FV Player Media Library tabs is active, we just force it to 60px.
+ */
+.media-frame.fv-player-media-tab-active .media-frame-toolbar .media-toolbar {
+	bottom: -60px;
+	height: 61px;
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+}
+.media-frame.fv-player-media-tab-active .media-frame-toolbar .media-toolbar-secondary,
+.media-frame.fv-player-media-tab-active .media-frame-toolbar .media-toolbar-primary {
+	display: flex;
+	align-items: center;
+	height: auto;
+}
+.media-frame.fv-player-media-tab-active .media-frame-toolbar .media-toolbar-primary {
+	margin-left: auto;
+}
+.media-frame.fv-player-media-tab-active .media-frame-toolbar .media-toolbar-primary > .media-button {
+	margin-top: 0;
+	margin-bottom: 0;
 }
 
 .attachments-browser .s3-media-toolbar .media-toolbar-secondary .spinner {
