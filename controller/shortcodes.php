@@ -38,8 +38,13 @@ function flowplayer_content_handle( $atts, $content = null, $tag = false ) {
   // Only keep the allowed attributes, see FV_Player_Sanitize_User_Input()->untrusted_content_start().
   // This also drops the positional (unnamed) attributes which the
   // parse_commas fallback below would turn into popup or ad HTML.
+  // Comments and bbPress topics and replies by Editor or above can also use the id attribute.
   if ( FV_Player_Sanitize_User_Input()->is_untrusted_content() ) {
-    $atts = array_intersect_key( (array) $atts, array_flip( FV_Player_Sanitize_User_Input()->get_untrusted_shortcode_attributes() ) );
+    $allowed_attributes = FV_Player_Sanitize_User_Input()->get_untrusted_shortcode_attributes(
+      FV_Player_Sanitize_User_Input()->get_untrusted_content_extra_attributes()
+    );
+
+    $atts = array_intersect_key( (array) $atts, array_flip( $allowed_attributes ) );
   }
 
   if( $fv_fp->_get_option('parse_commas') && strcmp($tag,'flowplayer') == 0 ) {
