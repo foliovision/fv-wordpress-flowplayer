@@ -7,7 +7,7 @@ jQuery(function() {
       $current_pending_tab = false,
       current_pending_refresh = false,
       is_uploading = false,
-      active_uploads = 0;
+      cancel_upload_handlers = [];
 
     return {
       get_current_folder() {
@@ -59,24 +59,47 @@ jQuery(function() {
       },
 
       get_upload_status() {
-        return is_uploading || active_uploads > 0;
+        return is_uploading;
       },
 
       set_upload_status( uploading ) {
-        return is_uploading = !! uploading;
+        is_uploading = !! uploading;
+        if ( is_uploading && current_pending_refresh ) {
+          clearTimeout( current_pending_refresh );
+          current_pending_refresh = false;
+        }
+        return is_uploading;
       },
 
-      get_active_uploads_count() {
-        return active_uploads + ( is_uploading ? 1 : 0 );
+      register_upload_cancel_handler( handler ) {
+        if ( typeof handler === 'function' && cancel_upload_handlers.indexOf( handler ) === -1 ) {
+          cancel_upload_handlers.push( handler );
+        }
       },
 
-      increment_upload_count() {
-        return ++active_uploads;
+      cancel_active_uploads() {
+        cancel_upload_handlers.slice().forEach( function( handler ) {
+          try {
+            handler();
+          } catch ( e ) {
+            console.error( 'FV Player: Error cancelling active upload', e );
+          }
+        } );
+
+        is_uploading = false;
       },
 
-      decrement_upload_count() {
-        active_uploads = Math.max( 0, active_uploads - 1 );
-        return active_uploads;
+      confirm_close_during_upload() {
+        if ( ! is_uploading ) {
+          return true;
+        }
+
+        if ( window.confirm( 'Closing the Media Library will stop your video uploads. Are you sure you want to stop your video uploads?' ) ) {
+          this.cancel_active_uploads();
+          return true;
+        }
+
+        return false;
       },
 
       // TODO: fv_player_get_active_tab
@@ -352,6 +375,9 @@ function fv_flowplayer_browser_browse(data, options) {
       lastSearchVal = $searchInput.val();
 
     function runAjaxSearch(searchVal) {
+      if ( fv_player_media_browser.get_upload_status() ) {
+        return;
+      }
       lastSearchVal = searchVal;
       options.ajaxSearchCallback(searchVal);
 
@@ -532,6 +558,9 @@ function fv_flowplayer_browser_browse(data, options) {
       + '<div class="fv-list-cell fv-list-col-name fv-list-span-all"></div>'
       + '</div>'
       + '</div></li>').on('click', function() {
+        if ( fv_player_media_browser.get_upload_status() ) {
+          return false;
+        }
         var folder_name = prompt("Please enter folder name");
         if(folder_name != null && folder_name.length > 1 ) {
           addFolderAjax(jQuery(this), folder_name, options);
@@ -789,6 +818,9 @@ function fv_flowplayer_browser_browse(data, options) {
       fv_player_media_browser.set_current_pending_bucket( fv_player_media_browser.get_current_bucket() );
 
       var refresh = setTimeout( function() {
+        if ( fv_player_media_browser.get_upload_status() ) {
+          return;
+        }
         if( fv_player_media_browser.get_active_tab().attr('id') == fv_player_media_browser.get_current_pending_tab().attr('id') ) {
           fv_flowplayer_browser_assets_loaders[ fv_player_media_browser.get_active_tab().attr('id') ]( fv_player_media_browser.get_current_bucket() ,fv_player_media_browser.get_current_folder() );
         }
@@ -1079,6 +1111,10 @@ var fv_flowplayer_media_browser_tabs = ( function( $ ) {
         },
 
         click: function() {
+          if ( window.fv_player_media_browser && window.fv_player_media_browser.get_upload_status() ) {
+            return;
+          }
+
           // Clicking the active tab reloads it, WordPress would not do anything as the content mode does not change
           if ( this.controller.content.mode() === this.options.contentMode ) {
             activate_tab( this.controller, this.options.contentMode );
@@ -1251,6 +1287,59 @@ var fv_flowplayer_media_browser_tabs = ( function( $ ) {
 
     frame.fv_player_media_browser_tabs = true;
 
+    function confirm_frame_close() {
+      if ( window.fv_player_media_browser && typeof window.fv_player_media_browser.confirm_close_during_upload === 'function' ) {
+        return window.fv_player_media_browser.confirm_close_during_upload();
+      }
+      return true;
+    }
+
+    function wrap_modal_close() {
+      if ( frame.modal && typeof frame.modal.close === 'function' && ! frame.modal._fv_close_wrapped ) {
+        var origModalClose = frame.modal.close;
+        frame.modal._fv_close_wrapped = true;
+        frame.modal.close = function() {
+          if ( ! confirm_frame_close() ) {
+            return this;
+          }
+          return origModalClose.apply( this, arguments );
+        };
+      }
+    }
+
+    if ( typeof frame.close === 'function' && ! frame._fv_close_wrapped ) {
+      var origFrameClose = frame.close;
+      frame._fv_close_wrapped = true;
+      frame.close = function() {
+        if ( ! confirm_frame_close() ) {
+          return this;
+        }
+        return origFrameClose.apply( this, arguments );
+      };
+    }
+
+    wrap_modal_close();
+    frame.on( 'open', wrap_modal_close );
+
+    // Block switching tabs (both FV tabs and WP core tabs) while an upload is in progress
+    if ( frame.el && typeof frame.el.addEventListener === 'function' ) {
+      var blockTabNavDuringUpload = function( e ) {
+        if ( ! window.fv_player_media_browser || ! window.fv_player_media_browser.get_upload_status() ) {
+          return;
+        }
+        if ( e.type === 'keydown' && e.which !== 13 && e.which !== 32 && e.key !== 'Enter' && e.key !== ' ' ) {
+          return;
+        }
+        if ( e.target && typeof e.target.closest === 'function' && e.target.closest( '.media-router .media-menu-item, .media-frame-menu .media-menu-item' ) ) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      };
+
+      frame.el.addEventListener( 'click', blockTabNavDuringUpload, true );
+      frame.el.addEventListener( 'keydown', blockTabNavDuringUpload, true );
+    }
+
     // WordPress re-creates the router when the frame state changes, add the tabs back
     frame.on( 'router:render:browse', function( routerView ) {
       Object.keys( tabs ).forEach( function( tabId ) {
@@ -1292,6 +1381,13 @@ var fv_flowplayer_media_browser_tabs = ( function( $ ) {
 
     frame.on( 'close', function() {
       clear_pending_refresh();
+
+      // Dismiss any lingering upload overlay (e.g. an error state after upload ended)
+      frame.$el.children( '.fv-player-upload-overlay.is-open' ).removeClass( 'is-open' );
+      frame.$el.children( '[data-fv-upload-inert]' ).each( function() {
+        this.inert = false;
+        this.removeAttribute( 'data-fv-upload-inert' );
+      } );
 
       var activeMode = frame.content && frame.content.mode(),
         tab = activeMode && tabs[ activeMode ];
@@ -1941,17 +2037,6 @@ jQuery( function($) {
     return false;
   }
 
-  function confirm_uploader_close() {
-    if( fv_player_media_browser.get_upload_status() ) {
-      if( confirm('You are currently uploading video, closing uploader will stop it. Do You want to close ?') ) {
-        jQuery('.media-modal-backdrop').click();
-      }
-    }
-  }
-
-  $( document ).on( "mousedown touchstart", ".media-modal-backdrop", confirm_uploader_close );
-  $( document ).on( "mousedown touchstart", '.media-modal-close', confirm_uploader_close );
-
   $( document ).on( "click", ".fv-player-media-browser-content .fv-view-switch-btn", function(event) {
     event.preventDefault();
     var mode = $( this ).data( 'view-mode' );
@@ -1961,6 +2046,9 @@ jQuery( function($) {
   });
 
   $( document ).on( "click", "#overlay-loader-li", function() {
+    if ( fv_player_media_browser.get_upload_status() ) {
+      return false;
+    }
     // click the Load More button when the actual DIV is clicked, for accessibility
     jQuery(this).find('button').click();
   });
@@ -1978,6 +2066,10 @@ jQuery( function($) {
 
     // coming directly from a link
     if (this.tagName == 'A') {
+      if ( fv_player_media_browser.get_upload_status() ) {
+        event.preventDefault();
+        return false;
+      }
       $frame.find('#media-search-input').val(''); // remove search when clicked on folder
       // disable Choose button
       fv_player_media_browser.set_choose_button_disabled(true);
@@ -1990,6 +2082,10 @@ jQuery( function($) {
         href = $e.find('a:first').attr('href');
 
       if (typeof (href) != 'undefined') {
+        if ( fv_player_media_browser.get_upload_status() ) {
+          event.preventDefault();
+          return false;
+        }
         $frame.find('#media-search-input').val(''); // remove search when clicked on folder
         // disable Choose button
         fv_player_media_browser.set_choose_button_disabled(true);
@@ -2137,6 +2233,10 @@ jQuery( function($) {
       return;
     }
 
+    if ( ! fv_player_media_browser.confirm_close_during_upload() ) {
+      return false;
+    }
+
     var frame = fv_player_media_browser.get_frame(),
       $frame = fv_player_media_browser.get_frame_el(),
       activeTab = fv_player_media_browser.get_active_tab_config(),
@@ -2180,6 +2280,10 @@ jQuery( function($) {
   });
 
   $( document ).on( "click", ".trailer-button-select", function(event) {
+    if ( ! fv_player_media_browser.confirm_close_during_upload() ) {
+      return false;
+    }
+
     var
       frame = fv_player_media_browser.get_frame(),
       $frame = fv_player_media_browser.get_frame_el(),

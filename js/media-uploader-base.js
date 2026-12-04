@@ -19,6 +19,17 @@ function fv_flowplayer_init_media_uploader( options ) {
     $progressBar = $(),
     $progressBarNumber = $(),
     $progressBarDiv = $(),
+    $overlay = $(),
+    $overlayCard = $(),
+    $overlayTitle = $(),
+    $overlayFolder = $(),
+    $overlayItem = $(),
+    $overlayItemName = $(),
+    $overlayItemSize = $(),
+    $overlayProgress = $(),
+    $overlayStatus = $(),
+    $overlayCancel = $(),
+    $overlayClose = $(),
     activeJobCount = 0,
     currentJob = null,
     nextJobId = 1,
@@ -65,6 +76,117 @@ function fv_flowplayer_init_media_uploader( options ) {
     return Math.max( fileSizeInBytes, 0.1 ).toFixed( 1 ) + byteUnits[ i ];
   }
 
+  function formatOverlayTitle() {
+    if ( options.upload_title ) {
+      return options.upload_title;
+    }
+    if ( options.upload_button_text ) {
+      return String( options.upload_button_text ).replace( /^Upload\b/i, 'Uploading' );
+    }
+    return 'Uploading video';
+  }
+
+  function formatFolderBadge( folder ) {
+    if ( ! folder || folder === 'Home/' || folder === 'Home' ) {
+      return '';
+    }
+    return String( folder ).replace( /^Home\//, '' ).replace( /\/+$/, '' );
+  }
+
+  function hasOverlay() {
+    return ! options.container && $overlay && $overlay.length > 0;
+  }
+
+  function setOverlayOpen( open ) {
+    if ( ! $overlay || ! $overlay.length ) {
+      return;
+    }
+
+    var $host = $overlay.parent();
+
+    if ( open ) {
+      if ( $host.length ) {
+        $host.children().not( $overlay ).each( function() {
+          this.inert = true;
+          this.setAttribute( 'data-fv-upload-inert', '1' );
+        } );
+      }
+      $overlay.addClass( 'is-open' );
+    } else {
+      $overlay.removeClass( 'is-open' );
+      if ( $host.length ) {
+        $host.children( '[data-fv-upload-inert]' ).each( function() {
+          this.inert = false;
+          this.removeAttribute( 'data-fv-upload-inert' );
+        } );
+      }
+    }
+  }
+
+  function openOverlayForJob( job ) {
+    if ( ! hasOverlay() ) {
+      return;
+    }
+
+    var fileName = job.file && job.file.name ? job.file.name : 'File';
+    var fileSize = job.file && typeof job.file.size === 'number'
+      ? getReadableFileSizeString( job.file.size )
+      : '';
+    var folderBadge = formatFolderBadge( job.context && job.context.folder );
+
+    $overlayCard.removeClass( 'is-error' );
+    $overlayItem.removeClass( 'is-error' );
+    $overlayTitle.text( formatOverlayTitle() );
+
+    if ( folderBadge ) {
+      $overlayFolder.text( folderBadge ).attr( 'title', folderBadge ).show();
+    } else {
+      $overlayFolder.text( '' ).removeAttr( 'title' ).hide();
+    }
+
+    $overlayItemName.text( fileName ).attr( 'title', fileName );
+    $overlayItemSize.text( fileSize );
+    $overlayProgress
+      .attr( 'aria-label', 'Upload progress for ' + fileName )
+      .removeAttr( 'value' )
+      .show();
+    $overlayStatus.text( 'Preparing upload...' );
+    $overlayCancel.show();
+    $overlayClose.hide();
+
+    setOverlayOpen( true );
+
+    if ( $overlayCancel[ 0 ] && typeof $overlayCancel[ 0 ].focus === 'function' ) {
+      $overlayCancel[ 0 ].focus();
+    }
+  }
+
+  function showOverlayError( message, isHtml ) {
+    if ( ! hasOverlay() ) {
+      return;
+    }
+
+    $overlayCard.addClass( 'is-error' );
+    $overlayItem.addClass( 'is-error' );
+    $overlayProgress.hide();
+
+    if ( typeof message !== 'undefined' ) {
+      if ( isHtml ) {
+        $overlayStatus.html( message );
+      } else {
+        $overlayStatus.text( message );
+      }
+    }
+
+    $overlayCancel.hide();
+    $overlayClose.show();
+    setOverlayOpen( true );
+
+    if ( $overlayClose[ 0 ] && typeof $overlayClose[ 0 ].focus === 'function' ) {
+      $overlayClose[ 0 ].focus();
+    }
+  }
+
   function closeWarning( e ) {
     ( e || window.event ).returnValue = true; // Gecko + IE
     return true; // Gecko + Webkit, Safari, Chrome etc.
@@ -80,12 +202,7 @@ function fv_flowplayer_init_media_uploader( options ) {
 
     if ( activeJobCount === 1 ) {
       window.addEventListener( 'beforeunload', closeWarning );
-    }
-
-    if ( window.fv_player_media_browser ) {
-      if ( typeof window.fv_player_media_browser.increment_upload_count === 'function' ) {
-        window.fv_player_media_browser.increment_upload_count();
-      } else if ( typeof window.fv_player_media_browser.set_upload_status === 'function' ) {
+      if ( window.fv_player_media_browser && typeof window.fv_player_media_browser.set_upload_status === 'function' ) {
         window.fv_player_media_browser.set_upload_status( true );
       }
     }
@@ -101,12 +218,7 @@ function fv_flowplayer_init_media_uploader( options ) {
 
     if ( activeJobCount === 0 ) {
       window.removeEventListener( 'beforeunload', closeWarning );
-    }
-
-    if ( window.fv_player_media_browser ) {
-      if ( typeof window.fv_player_media_browser.decrement_upload_count === 'function' ) {
-        window.fv_player_media_browser.decrement_upload_count();
-      } else if ( activeJobCount === 0 && typeof window.fv_player_media_browser.set_upload_status === 'function' ) {
+      if ( window.fv_player_media_browser && typeof window.fv_player_media_browser.set_upload_status === 'function' ) {
         window.fv_player_media_browser.set_upload_status( false );
       }
     }
@@ -123,6 +235,11 @@ function fv_flowplayer_init_media_uploader( options ) {
   }
 
   function showValidationError( error ) {
+    if ( hasOverlay() ) {
+      showOverlayError( error, false );
+      return;
+    }
+
     if ( options.error_container && options.error_container.length ) {
       options.error_container.html( '<p>' + error + '</p>' ).show();
       options.error_container.one( 'click', function() {
@@ -135,7 +252,19 @@ function fv_flowplayer_init_media_uploader( options ) {
   }
 
   function renderProgress( uploadedSize, totalSize, speed ) {
-    var progress = totalSize > 0 ? parseInt( uploadedSize / totalSize * 100, 10 ) : 0;
+    var progress = totalSize > 0 ? Math.min( 100, parseInt( uploadedSize / totalSize * 100, 10 ) ) : 0;
+
+    if ( hasOverlay() ) {
+      $overlayProgress.attr( 'value', progress ).show();
+      var overlayText = 'Uploading... ' + progress + '% · '
+        + getReadableFileSizeString( uploadedSize ) + ' / ' + getReadableFileSizeString( totalSize );
+      if ( typeof speed === 'number' && ! isNaN( speed ) && speed > 0 ) {
+        overlayText += ' (' + getReadableFileSizeString( speed ) + '/s)';
+      }
+      $overlayStatus.text( overlayText );
+      return;
+    }
+
     $progressBar.css( 'width', progress + '%' );
     $progressDiv.text( 'Uploading...' );
 
@@ -217,6 +346,7 @@ function fv_flowplayer_init_media_uploader( options ) {
       error: null,
       validator: null,
       transport: null,
+      postProcessXhr: null,
       _countedActive: false,
       isFinished: function() {
         return job.status === 'completed' || job.status === 'error' || job.status === 'cancelled';
@@ -238,6 +368,11 @@ function fv_flowplayer_init_media_uploader( options ) {
         }
         job.transport = null;
 
+        if ( job.postProcessXhr && typeof job.postProcessXhr.abort === 'function' ) {
+          job.postProcessXhr.abort();
+        }
+        job.postProcessXhr = null;
+
         markJobInactive( job );
       }
     };
@@ -256,10 +391,15 @@ function fv_flowplayer_init_media_uploader( options ) {
   function runJob( job ) {
     currentJob = job;
     markJobActive( job );
-    setUploadingUiState( true );
-    $progressBar.css( 'width', '0px' );
-    $progressBarNumber.text( '' );
-    $progressDiv.text( 'Preparing upload...' );
+
+    if ( hasOverlay() ) {
+      openOverlayForJob( job );
+    } else {
+      setUploadingUiState( true );
+      $progressBar.css( 'width', '0px' );
+      $progressBarNumber.text( '' );
+      $progressDiv.text( 'Preparing upload...' );
+    }
 
     function handleValidationError( error ) {
       if ( job.isFinished() ) {
@@ -283,9 +423,15 @@ function fv_flowplayer_init_media_uploader( options ) {
       job.status = 'error';
       job.error = message || 'Upload failed.';
       markJobInactive( job );
-      $progressDiv.text( job.error );
-      $progressBarDiv.hide();
       finishSingleJobUi( job );
+
+      if ( hasOverlay() ) {
+        showOverlayError( job.error, false );
+      } else {
+        $progressDiv.text( job.error );
+        $progressBarDiv.hide();
+      }
+
       upload_error_callback( job );
     }
 
@@ -295,16 +441,37 @@ function fv_flowplayer_init_media_uploader( options ) {
       }
 
       job.status = 'processing';
-      $progressDiv.text( upload_success_message );
+      if ( hasOverlay() ) {
+        $overlayProgress.removeAttr( 'value' ).show();
+        $overlayStatus.text( upload_success_message );
+      } else {
+        $progressDiv.text( upload_success_message );
+      }
+
+      var postProcessFailed = false;
 
       function finalizeComplete() {
+        job.postProcessXhr = null;
         if ( job.status === 'cancelled' || job.status === 'error' ) {
+          return;
+        }
+
+        if ( postProcessFailed ) {
+          job.status = 'error';
+          markJobInactive( job );
+          finishSingleJobUi( job );
+          if ( hasOverlay() ) {
+            showOverlayError();
+          }
           return;
         }
 
         job.status = 'completed';
         markJobInactive( job );
         finishSingleJobUi( job );
+        if ( hasOverlay() ) {
+          setOverlayOpen( false );
+        }
       }
 
       var callbackResult;
@@ -312,10 +479,37 @@ function fv_flowplayer_init_media_uploader( options ) {
         callbackResult = upload_success_callback( data, job );
       }
 
+      if ( callbackResult && typeof callbackResult.abort === 'function' ) {
+        job.postProcessXhr = callbackResult;
+      }
+
+      if ( callbackResult && typeof callbackResult.done === 'function' && typeof callbackResult.fail === 'function' ) {
+        callbackResult
+          .done( function( resp ) {
+            if ( resp && resp.error ) {
+              postProcessFailed = true;
+            }
+          } )
+          .fail( function() {
+            postProcessFailed = true;
+          } );
+      }
+
       if ( callbackResult && typeof callbackResult.always === 'function' ) {
         callbackResult.always( finalizeComplete );
       } else if ( callbackResult && typeof callbackResult.then === 'function' ) {
-        callbackResult.then( finalizeComplete, finalizeComplete );
+        callbackResult.then(
+          function( resp ) {
+            if ( resp && resp.error ) {
+              postProcessFailed = true;
+            }
+            finalizeComplete();
+          },
+          function() {
+            postProcessFailed = true;
+            finalizeComplete();
+          }
+        );
       } else {
         finalizeComplete();
       }
@@ -327,6 +521,11 @@ function fv_flowplayer_init_media_uploader( options ) {
       }
 
       job.status = 'preparing';
+      if ( hasOverlay() ) {
+        $overlayProgress.removeAttr( 'value' ).show();
+        $overlayStatus.text( 'Preparing upload...' );
+      }
+
       upload_start_callback( job );
 
       if ( ! create_transport ) {
@@ -340,8 +539,13 @@ function fv_flowplayer_init_media_uploader( options ) {
             return;
           }
           job.status = 'uploading';
-          $progressDiv.text( 'Uploading...' );
-          $progressBarDiv.show();
+          if ( hasOverlay() ) {
+            $overlayProgress.attr( 'value', 0 ).show();
+            $overlayStatus.text( 'Uploading...' );
+          } else {
+            $progressDiv.text( 'Uploading...' );
+            $progressBarDiv.show();
+          }
         },
         onProgress: function( uploadedSize, totalSize, speed ) {
           if ( job.isFinished() ) {
@@ -366,6 +570,9 @@ function fv_flowplayer_init_media_uploader( options ) {
 
     if ( validate_file ) {
       job.status = 'validating';
+      if ( hasOverlay() ) {
+        $overlayStatus.text( 'Checking file...' );
+      }
       job.validator = validate_file( job, {
         onSuccess: startTransport,
         onError: handleValidationError
@@ -380,6 +587,10 @@ function fv_flowplayer_init_media_uploader( options ) {
       return null;
     }
 
+    if ( currentJob && ! currentJob.isFinished() ) {
+      return null;
+    }
+
     if ( preflight_check && preflight_check( file ) === false ) {
       return null;
     }
@@ -389,13 +600,18 @@ function fv_flowplayer_init_media_uploader( options ) {
     return job;
   }
 
-  function resolveModalToolbarContainer( frame ) {
-    var $frame = ( frame && frame.$el && frame.$el.length )
-      ? frame.$el
-      : ( window.fv_player_media_browser && typeof window.fv_player_media_browser.get_frame_el === 'function'
-        ? window.fv_player_media_browser.get_frame_el()
-        : $() );
+  function resolveModalFrame( frame ) {
+    if ( frame && frame.$el && frame.$el.length ) {
+      return frame.$el;
+    }
+    if ( window.fv_player_media_browser && typeof window.fv_player_media_browser.get_frame_el === 'function' ) {
+      return window.fv_player_media_browser.get_frame_el();
+    }
+    return $();
+  }
 
+  function resolveModalToolbarContainer( frame ) {
+    var $frame = resolveModalFrame( frame );
     var $container = $frame.length ? $frame.find( '.media-frame-toolbar .media-toolbar-secondary' ) : $();
     if ( ! $container.length ) {
       $container = $( '.media-modal .media-frame-toolbar .media-toolbar-secondary' );
@@ -404,7 +620,22 @@ function fv_flowplayer_init_media_uploader( options ) {
     return $container;
   }
 
-  function bindElements( $targetDiv ) {
+  function resolveOverlayHost( frame ) {
+    var $frame = resolveModalFrame( frame );
+    if ( $frame.length ) {
+      if ( $frame.hasClass( 'media-frame' ) ) {
+        return $frame;
+      }
+      var $mediaFrame = $frame.find( '.media-frame' ).first();
+      if ( $mediaFrame.length ) {
+        return $mediaFrame;
+      }
+    }
+
+    return $( '.media-modal .media-frame' ).first();
+  }
+
+  function bindElements( $targetDiv, $targetOverlay ) {
     $uploadDiv = $targetDiv;
     $uploadButton = $targetDiv.find( '.fv-player-upload-buttons > button:not(.fv-player-upload-cancel-btn)' ).first();
     $cancelButton = $targetDiv.find( '.fv-player-upload-cancel-btn' ).first();
@@ -413,11 +644,111 @@ function fv_flowplayer_init_media_uploader( options ) {
     $progressBarDiv = $targetDiv.find( '.fv-player-upload-progress-enclosure' );
     $progressBar = $targetDiv.find( '.fv-player-upload-progress-bar' );
     $progressBarNumber = $targetDiv.find( '.fv-player-upload-progress-number' );
+
+    if ( $targetOverlay && $targetOverlay.length ) {
+      $overlay = $targetOverlay;
+      $overlayCard = $targetOverlay.find( '.fv-player-upload-overlay-card' );
+      $overlayTitle = $targetOverlay.find( '.fv-player-upload-overlay-title' );
+      $overlayFolder = $targetOverlay.find( '.fv-player-upload-overlay-folder' );
+      $overlayItem = $targetOverlay.find( '.fv-player-upload-overlay-item' );
+      $overlayItemName = $targetOverlay.find( '.fv-player-upload-overlay-item-name' );
+      $overlayItemSize = $targetOverlay.find( '.fv-player-upload-overlay-item-size' );
+      $overlayProgress = $targetOverlay.find( '.fv-player-upload-overlay-progress' );
+      $overlayStatus = $targetOverlay.find( '.fv-player-upload-overlay-status' );
+      $overlayCancel = $targetOverlay.find( '.fv-player-upload-overlay-cancel' );
+      $overlayClose = $targetOverlay.find( '.fv-player-upload-overlay-close' );
+    }
   }
 
-  function initUploaderElements( $targetDiv ) {
+  function cancelCurrentUpload( forceResetUi ) {
+    var job = currentJob;
+    if ( job && ! job.isFinished() ) {
+      job.cancel();
+      finishSingleJobUi( job );
+      setOverlayOpen( false );
+      $progressDiv.html( 'Upload cancelled.' );
+      $progressBarDiv.hide();
+      upload_error_callback( job );
+    } else if ( forceResetUi ) {
+      setUploadingUiState( false );
+      recreate_file_input( file_select_input_name, file_select_input_class );
+      setOverlayOpen( false );
+      $progressDiv.html( 'Upload cancelled.' );
+      $progressBarDiv.hide();
+      upload_error_callback( null );
+    }
+  }
+
+  function handleModalCloseCancel() {
+    cancelCurrentUpload( false );
+  }
+
+  function registerCancelHandler() {
+    if ( window.fv_player_media_browser && typeof window.fv_player_media_browser.register_upload_cancel_handler === 'function' ) {
+      window.fv_player_media_browser.register_upload_cancel_handler( handleModalCloseCancel );
+    }
+  }
+
+  function initOverlayElement( $host ) {
+    if ( options.container || ! $host || ! $host.length ) {
+      return $();
+    }
+
+    var selector = options.tab_id
+      ? '.fv-player-upload-overlay[data-tab-id="' + options.tab_id + '"]'
+      : '.fv-player-upload-overlay';
+    var $existing = $host.children( selector );
+    if ( $existing.length ) {
+      return $existing.first();
+    }
+
+    var cancelText = options.cancel_button_text || 'Cancel Upload';
+    var $panel = $(
+      '<div class="fv-player-upload-overlay" role="region" aria-label="Upload progress">'
+      + '<div class="fv-player-upload-overlay-card">'
+      + '<div class="fv-player-upload-overlay-header">'
+      + '<h2 class="fv-player-upload-overlay-title"></h2>'
+      + '<span class="fv-player-upload-overlay-folder" style="display: none"></span>'
+      + '</div>'
+      + '<div class="fv-player-upload-overlay-items">'
+      + '<div class="fv-player-upload-overlay-item">'
+      + '<div class="fv-player-upload-overlay-item-row">'
+      + '<span class="fv-player-upload-overlay-item-name"></span>'
+      + '<span class="fv-player-upload-overlay-item-size"></span>'
+      + '</div>'
+      + '<progress class="fv-player-upload-progress-native fv-player-upload-overlay-progress" max="100"></progress>'
+      + '<div class="fv-player-upload-overlay-status" role="status" aria-live="polite"></div>'
+      + '</div>'
+      + '</div>'
+      + '<div class="fv-player-upload-overlay-actions">'
+      + '<button type="button" class="button button-secondary button-large fv-player-upload-overlay-cancel">' + cancelText + '</button>'
+      + '<button type="button" class="button button-primary button-large fv-player-upload-overlay-close" style="display: none">Close</button>'
+      + '</div>'
+      + '</div>'
+      + '</div>'
+    );
+
+    if ( options.tab_id ) {
+      $panel.attr( 'data-tab-id', options.tab_id );
+    }
+
+    $panel.find( '.fv-player-upload-overlay-cancel' ).on( 'click', function() {
+      cancelCurrentUpload( true );
+    } );
+
+    $panel.find( '.fv-player-upload-overlay-close' ).on( 'click', function() {
+      setOverlayOpen( false );
+    } );
+
+    $host.append( $panel );
+    return $panel;
+  }
+
+  function initUploaderElements( $targetDiv, $overlayHost ) {
+    var $targetOverlay = initOverlayElement( $overlayHost );
+
     if ( $targetDiv.data( 'fvUploaderInitialized' ) ) {
-      bindElements( $targetDiv );
+      bindElements( $targetDiv, $targetOverlay );
       return;
     }
     $targetDiv.data( 'fvUploaderInitialized', true );
@@ -468,7 +799,7 @@ function fv_flowplayer_init_media_uploader( options ) {
 
     $targetDiv.append( upload_interface );
 
-    bindElements( $targetDiv );
+    bindElements( $targetDiv, $targetOverlay );
 
     $progressBar.css( 'width', '0px' );
     $progressBarNumber.text( '' );
@@ -480,18 +811,7 @@ function fv_flowplayer_init_media_uploader( options ) {
     } );
 
     $cancelButton.on( 'click', function() {
-      var job = currentJob;
-      if ( job ) {
-        job.cancel();
-        finishSingleJobUi( job );
-      } else {
-        setUploadingUiState( false );
-        recreate_file_input( file_select_input_name, file_select_input_class );
-      }
-
-      $progressDiv.html( 'Upload cancelled.' );
-      $progressBarDiv.hide();
-      upload_error_callback( job );
+      cancelCurrentUpload( true );
     } );
   }
 
@@ -507,14 +827,18 @@ function fv_flowplayer_init_media_uploader( options ) {
       options.container.append( $uploadDiv );
     }
 
-    initUploaderElements( $uploadDiv );
+    initUploaderElements( $uploadDiv, $() );
 
   // Otherwise load for WordPress Media Library modal.
   } else {
     debug_log( 'Loading into WordPress Media Library modal' );
 
+    registerCancelHandler();
+
     $( document ).on( 'mediaBrowserOpen', function( event, frame ) {
       debug_log( 'Media Browser Open' );
+
+      registerCancelHandler();
 
       var $container = resolveModalToolbarContainer( frame );
       if ( ! $container.length ) {
@@ -535,7 +859,7 @@ function fv_flowplayer_init_media_uploader( options ) {
         $container.append( $uploadDiv );
       }
 
-      initUploaderElements( $uploadDiv );
+      initUploaderElements( $uploadDiv, resolveOverlayHost( frame ) );
     } );
 
     if ( options.handle_drop && options.tab_id ) {
@@ -550,9 +874,14 @@ function fv_flowplayer_init_media_uploader( options ) {
   return {
     update_progress_bar_text: function( txt ) {
       $progressDiv.html( txt );
+      if ( hasOverlay() && $overlay.hasClass( 'is-open' ) ) {
+        $overlayStatus.html( txt );
+      }
     },
     hide_progress_bar: function() {
-      $progressBarDiv.hide();
+      if ( ! hasOverlay() ) {
+        $progressBarDiv.hide();
+      }
     },
     upload: upload,
     recreate_file_input: recreate_file_input
