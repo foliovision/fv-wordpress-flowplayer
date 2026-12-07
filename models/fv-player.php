@@ -2894,7 +2894,28 @@ class flowplayer extends FV_Wordpress_Flowplayer_Plugin_Private {
   }
 
 
+  /**
+   * Get the post meta key used to store the video checker results (duration etc.)
+   * for the legacy shortcode videos like [fvplayer src="..."].
+   *
+   * The URL is normalized with get_encoded_url() first, so the key is the same
+   * whether the URL is written with raw UTF-8 characters or percent-encoded.
+   * Without that sanitize_title() would lowercase the raw "П" to "п" (%d0%bf), but
+   * keep the encoded "%D0%9F" as "%d0%9f", giving different keys on save and lookup.
+   *
+   * @param string $sURL Video URL. Pass the video URL as it appears in the shortcode, not the output of
+   * get_encoded_url() or get_video_src().
+   *
+   * @return string Post meta key.
+   */
   public static function get_video_key( $sURL ) {
+    $sURL = (string) $sURL;
+
+    // Only normalize URLs which can be parsed, otherwise get_encoded_url() would return an empty string
+    if ( wp_parse_url( $sURL ) ) {
+      $sURL = flowplayer::get_encoded_url( $sURL );
+    }
+
     $sURL = str_replace( '?v=', '-v=', $sURL );
     $sURL = preg_replace( '~\?.*$~', '', $sURL );
     $sURL = str_replace( array('/','://'), array('-','-'), $sURL );
