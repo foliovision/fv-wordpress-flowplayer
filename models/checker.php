@@ -375,7 +375,9 @@ class FV_Player_Checker {
           }
 
           $time = apply_filters( 'fv_flowplayer_checker_time', $time, $remotefilename_encoded );
-          $key = flowplayer::get_video_key($remotefilename_encoded);
+
+          // Use the original URL, the same as when looking up the meta in fv_wp_flowplayer_save_post() and flowplayer::get_duration()
+          $key = flowplayer::get_video_key( $media );
 
           global $post;
           $fv_flowplayer_meta = array();
