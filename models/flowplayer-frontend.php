@@ -363,7 +363,7 @@ class flowplayer_frontend extends flowplayer
         if( is_feed() ) {
           $this->ret['html'] = '<p class="fv-flowplayer-feed"><a href="'.get_permalink().'" title="'.__('Click to watch the video').'">'.apply_filters( 'fv_flowplayer_rss_intro_splash', __('[This post contains video, click to play]') );
           if( $splash_img ) {
-            $this->ret['html'] .= '<br /><img src="'.$splash_img.'" width="400" />';
+            $this->ret['html'] .= '<br /><img src="' . esc_attr( $splash_img ) . '" width="400" />';
           }
           $this->ret['html'] .= '</a></p>';
           
@@ -382,7 +382,7 @@ class flowplayer_frontend extends flowplayer
         if( !$bHTTPs && function_exists('is_amp_endpoint') && is_amp_endpoint() || count($aPlaylistItems) > 1 && function_exists('is_amp_endpoint') && is_amp_endpoint() ) {          
           $this->ret['html'] = '<p class="fv-flowplayer-feed"><a href="'.get_permalink().'" title="'.__('Click to watch the video').'">'.apply_filters( 'fv_flowplayer_rss_intro_splash', __('[This post contains advanced video player, click to open the original website]') );
           if( $splash_img ) {
-            $this->ret['html'] .= '<br /><img src="'.$splash_img.'" width="400" />';
+            $this->ret['html'] .= '<br /><img src="' . esc_attr( $splash_img ) .'" width="400" />';
           }
           $this->ret['html'] .= '</a></p>';
           
@@ -393,7 +393,7 @@ class flowplayer_frontend extends flowplayer
         } else if( function_exists('is_amp_endpoint') && is_amp_endpoint() ) {          
           $this->ret['html'] .= "\t".'<video controls';      
           if (isset($splash_img) && !empty($splash_img)) {
-            $this->ret['html'] .= ' poster="'.flowplayer::get_encoded_url($splash_img).'"';
+            $this->ret['html'] .= ' poster="' . esc_attr( flowplayer::get_encoded_url($splash_img) ) . '"';
           } 
           
           if( $autoplay > -1 ) {
@@ -437,7 +437,20 @@ class flowplayer_frontend extends flowplayer
           // compatibility fallback for classic (non-DB) shortcode
           (isset($this->aCurArgs['splashend']) && $this->aCurArgs['splashend'] == 'show' && isset($this->aCurArgs['splash']) && !empty($this->aCurArgs['splash']))
         ) {
-          $splashend_contents = '<div id="wpfp_'.$this->hash.'_custom_background" class="wpfp_custom_background" style="background-image: url(\''.$splash_img.'\')"></div>';
+          $splash_url   = esc_url( $splash_img );
+
+          /**
+           * Above esc_url() leaves the single-quote as the &#039; entity, which the HTML parser decodes
+           * back to ' before the CSS parser sees it - still enough to close url('...') and inject CSS.
+           *
+           * So we encode &#039; to %27 so the whole value stays part of the URL (this also preserves
+           * legitimate filenames that contain a quote, which %27 resolves back to).
+           */
+          $splash_url   = str_replace( '&#039;', '%27', $splash_url );
+          $splash_style = 'background-image: url(\'' . $splash_url . '\')';
+
+          // esc_attr() on the finished style value is a final guard so nothing can escape the attribute.
+          $splashend_contents = '<div id="wpfp_'.$this->hash.'_custom_background" class="wpfp_custom_background" style="' . esc_attr( $splash_style ) . '"></div>';
         }
   
         // should the player appear as audio player?

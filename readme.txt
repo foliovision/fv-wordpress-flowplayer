@@ -359,6 +359,10 @@ Thank you for being part of the HMTL 5 mobile video revolution!
 
 == Changelog ==
 
+= 7.5.60.7212 - TBA =
+
+Security: Avoid stored XSS with splash for Contributor+, thanks to BoredApe
+
 = 7.5.59.7212 - 2026-12-03 =
 
 * Security: Improve popup and overlay shortcode arg sanitization - thanks to viethoang2508
