@@ -2898,7 +2898,20 @@ class flowplayer extends FV_Wordpress_Flowplayer_Plugin_Private {
     $sURL = str_replace( '?v=', '-v=', $sURL );
     $sURL = preg_replace( '~\?.*$~', '', $sURL );
     $sURL = str_replace( array('/','://'), array('-','-'), $sURL );
-    return '_fv_flowplayer_'.sanitize_title($sURL);
+
+    $slug = sanitize_title( $sURL );
+
+    /**
+     * sanitize_title() cuts the slug to 200 characters, so long URLs with a common
+     * beginning would end up with the same key. Use first 140 characters and hash of the full URL for these.
+     */
+    if ( strlen( utf8_uri_encode( $sURL ) ) > 180 ) {
+      $slug = substr( $slug, 0, 140 );
+      $slug = preg_replace( '~%[0-9a-f]?$~', '', $slug ); // do not leave a partial %xx octet
+      $slug = rtrim( $slug, '-' ) . '-' . md5( $sURL );
+    }
+
+    return '_fv_flowplayer_' . $slug;
   }
 
 
