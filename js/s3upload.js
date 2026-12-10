@@ -57,6 +57,7 @@ function S3MultiUpload( file, options ) {
     this.partsInFlight = 0;
     this.successfulParts = 0;
     this.uploadStopped = false;
+    this.validated = false;
     
     // Nonces - will be set after validation
     this.create_multiupload_nonce = null;
@@ -103,8 +104,9 @@ S3MultiUpload.prototype.sanitizeFilename = function(filename) {
 /**
  * Uploads the first 5MB of the file for validation
  */
-S3MultiUpload.prototype.validateFile = function() {
+S3MultiUpload.prototype.validateFile = function( startAfterValidation ) {
     var self = this;
+    var shouldStartUpload = ( startAfterValidation !== false );
 
     // Create a blob with the first 1MB of the file
     var validationBlob = this.file.slice(0, this.validationChunkSize);
@@ -175,9 +177,12 @@ S3MultiUpload.prototype.validateFile = function() {
             self.multiupload_send_part_nonce = data.multiupload_send_part_nonce;
             self.multiupload_abort_nonce = data.multiupload_abort_nonce;
             self.multiupload_complete_nonce = data.multiupload_complete_nonce;
-            
+            self.validated = true;
+
             self.onValidationSuccess(data);
-            self.createMultipartUpload();
+            if ( shouldStartUpload ) {
+                self.createMultipartUpload();
+            }
         }
     }).fail( function(jqXHR, textStatus, errorThrown) {
         self.validationXHR = null;
@@ -312,10 +317,21 @@ S3MultiUpload.prototype.createMultipartUpload = function() {
 };
 
 /**
+ * Run server-side validation only, caching nonces for a later start() call
+ */
+S3MultiUpload.prototype.validate = function() {
+    this.validateFile( false );
+};
+
+/**
  * Call this function to start uploading to server
  */
 S3MultiUpload.prototype.start = function() {
-    this.validateFile();
+    if ( this.validated ) {
+        this.createMultipartUpload();
+    } else {
+        this.validateFile( true );
+    }
 };
 
 /** private */

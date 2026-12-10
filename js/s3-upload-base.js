@@ -96,13 +96,77 @@ function fv_flowplayer_init_s3_uploader( options ) {
     };
   }
 
-  function createS3Transport( job, callbacks ) {
+  function createS3Instance( job ) {
     var s3Options = $.extend( {}, options );
     if ( job.context && typeof job.context.folder === 'string' && job.context.folder ) {
       s3Options.folder = job.context.folder;
     }
 
-    var s3upload = new S3MultiUpload( job.file, s3Options );
+    return new S3MultiUpload( job.file, s3Options );
+  }
+
+  function validateFile( job, callbacks ) {
+    var cancelled = false;
+    var activeS3 = null;
+
+    var metadataCheck = validateVideoMetadata( job, {
+      onSuccess: function() {
+        if ( cancelled ) {
+          return;
+        }
+
+        if ( typeof S3MultiUpload !== 'function' || typeof S3MultiUpload.prototype.validate !== 'function' ) {
+          callbacks.onSuccess();
+          return;
+        }
+
+        var s3upload = createS3Instance( job );
+        activeS3 = s3upload;
+        s3upload.onValidationSuccess = function() {
+          activeS3 = null;
+          if ( cancelled ) {
+            return;
+          }
+          job.s3upload = s3upload;
+          callbacks.onSuccess();
+        };
+        s3upload.onValidationError = function( error ) {
+          activeS3 = null;
+          if ( cancelled ) {
+            return;
+          }
+          callbacks.onError( error );
+        };
+        s3upload.validate();
+      },
+      onError: function( error ) {
+        if ( cancelled ) {
+          return;
+        }
+        callbacks.onError( error );
+      }
+    } );
+
+    return {
+      cancel: function() {
+        if ( cancelled ) {
+          return;
+        }
+        cancelled = true;
+        if ( metadataCheck && typeof metadataCheck.cancel === 'function' ) {
+          metadataCheck.cancel();
+        }
+        if ( activeS3 && typeof activeS3.cancel === 'function' ) {
+          activeS3.cancel();
+        }
+        activeS3 = null;
+      }
+    };
+  }
+
+  function createS3Transport( job, callbacks ) {
+    var s3upload = job.s3upload || createS3Instance( job );
+    job.s3upload = null;
 
     s3upload.onServerError = function( command, jqXHR, textStatus, errorThrown ) {
       console.log( command, jqXHR, textStatus, errorThrown );
@@ -144,7 +208,7 @@ function fv_flowplayer_init_s3_uploader( options ) {
     debug_prefix: 'FV Player S3 Uploader',
     class_prefix: 'fv-player-s3-upload',
     preflight_check: preflightCheck,
-    validate_file: validateVideoMetadata,
+    validate_file: validateFile,
     create_transport: createS3Transport
   } ) );
 }

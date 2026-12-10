@@ -27,6 +27,7 @@ function fv_flowplayer_init_media_uploader( options ) {
     $overlayCancel = $(),
     $overlayClose = $(),
     jobs = [],
+    activeValidationJob = null,
     activeUploadJob = null,
     activeJobCount = 0,
     currentJob = null,
@@ -172,6 +173,9 @@ function fv_flowplayer_init_media_uploader( options ) {
     if ( job.status === 'validating' ) {
       return 'Checking file...';
     }
+    if ( job.status === 'ready' ) {
+      return 'Ready to upload';
+    }
     if ( job.status === 'preparing' ) {
       return 'Preparing upload...';
     }
@@ -303,9 +307,13 @@ function fv_flowplayer_init_media_uploader( options ) {
 
     updateOverlayHeader( stats );
 
+    var prevScrollTop = $overlayItems[ 0 ] ? $overlayItems[ 0 ].scrollTop : 0;
     $overlayItems.empty();
     for ( var i = 0; i < jobs.length; i++ ) {
       $overlayItems.append( renderOverlayItem( jobs[ i ], isBatch ) );
+    }
+    if ( $overlayItems[ 0 ] ) {
+      $overlayItems[ 0 ].scrollTop = prevScrollTop;
     }
 
     if ( stats.activeCount > 0 ) {
@@ -637,6 +645,10 @@ function fv_flowplayer_init_media_uploader( options ) {
     job.error = isHtml ? '' : ( message || 'Upload failed.' );
     job.errorHtml = isHtml ? ( message || 'Upload failed.' ) : null;
     markJobInactive( job );
+    if ( activeValidationJob === job ) {
+      activeValidationJob = null;
+      processNextValidation();
+    }
     if ( activeUploadJob === job ) {
       activeUploadJob = null;
       processNextJob();
@@ -649,15 +661,22 @@ function fv_flowplayer_init_media_uploader( options ) {
       return;
     }
 
+    var wasActiveValidation = ( activeValidationJob === job );
     var wasActiveUpload = ( activeUploadJob === job );
     job.cancel();
 
+    if ( wasActiveValidation ) {
+      activeValidationJob = null;
+    }
     if ( wasActiveUpload ) {
       activeUploadJob = null;
     }
 
     upload_error_callback( job );
 
+    if ( wasActiveValidation ) {
+      processNextValidation();
+    }
     if ( wasActiveUpload ) {
       processNextJob();
     }
@@ -669,6 +688,7 @@ function fv_flowplayer_init_media_uploader( options ) {
       return isJobActive( job );
     } );
 
+    activeValidationJob = null;
     activeUploadJob = null;
 
     if ( activeJobs.length ) {
@@ -695,13 +715,79 @@ function fv_flowplayer_init_media_uploader( options ) {
     }
   }
 
-  function processNextJob() {
-    if ( activeUploadJob ) {
+  function validateJob( job ) {
+    activeValidationJob = job;
+    job.status = 'validating';
+    markJobActive( job );
+
+    if ( ! hasOverlay() ) {
+      currentJob = job;
+      syncJobUi( job, 'start' );
+    } else {
+      renderOverlay();
+    }
+
+    var validator = validate_file( job, {
+      onSuccess: function() {
+        job.validator = null;
+        if ( activeValidationJob === job ) {
+          activeValidationJob = null;
+        }
+        if ( job.isFinished() ) {
+          processNextValidation();
+          return;
+        }
+
+        job.status = 'ready';
+        renderOverlay();
+        processNextJob();
+        processNextValidation();
+      },
+      onError: function( error ) {
+        job.validator = null;
+        if ( activeValidationJob === job ) {
+          activeValidationJob = null;
+        }
+        if ( job.isFinished() ) {
+          processNextValidation();
+          return;
+        }
+
+        job.status = 'error';
+        job.error = error;
+        markJobInactive( job );
+        syncJobUi( job, 'validation_error' );
+        upload_error_callback( job );
+        processNextValidation();
+      }
+    } ) || null;
+
+    if ( ! job.isFinished() && job.status === 'validating' ) {
+      job.validator = validator;
+    }
+  }
+
+  function processNextValidation() {
+    if ( ! validate_file || activeValidationJob ) {
       return;
     }
 
     for ( var i = 0; i < jobs.length; i++ ) {
       if ( jobs[ i ].status === 'queued' ) {
+        validateJob( jobs[ i ] );
+        return;
+      }
+    }
+  }
+
+  function processNextJob() {
+    if ( activeUploadJob ) {
+      return;
+    }
+
+    var readyStatus = validate_file ? 'ready' : 'queued';
+    for ( var i = 0; i < jobs.length; i++ ) {
+      if ( jobs[ i ].status === readyStatus ) {
         runJob( jobs[ i ] );
         return;
       }
@@ -881,16 +967,7 @@ function fv_flowplayer_init_media_uploader( options ) {
       }
     }
 
-    if ( validate_file ) {
-      job.status = 'validating';
-      renderOverlay();
-      job.validator = validate_file( job, {
-        onSuccess: startTransport,
-        onError: handleValidationError
-      } ) || null;
-    } else {
-      startTransport();
-    }
+    startTransport();
   }
 
   function normalizeFiles( input ) {
@@ -970,6 +1047,7 @@ function fv_flowplayer_init_media_uploader( options ) {
 
     renderOverlay();
 
+    processNextValidation();
     processNextJob();
 
     return singleCall ? createdJobs[ 0 ] : createdJobs;
