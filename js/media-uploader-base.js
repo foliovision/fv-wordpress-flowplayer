@@ -1,6 +1,388 @@
 /*exported fv_flowplayer_init_media_uploader*/
 
 /**
+ * Cross-tab upload coordinator shared by all uploader instances in this tab.
+ *
+ * Uses the Web Locks API (crash-proof automatic release on tab close/crash) plus
+ * BroadcastChannel for instant live status sync across same-origin tabs, with a
+ * localStorage heartbeat fallback for non-HTTPS environments without navigator.locks.
+ */
+var fv_player_upload_tab_lock = ( function() {
+  var LOCK_NAME = 'fv_player_media_upload';
+  var CHANNEL_NAME = 'fv_player_upload_sync';
+  var STORAGE_KEY = 'fv_player_media_upload_lock';
+  var HEARTBEAT_MS = 5000;
+  var STALE_MS = 15000;
+
+  var tabId = Date.now().toString( 36 ) + '-' + Math.random().toString( 36 ).slice( 2, 10 );
+  var hasWebLocks = typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function';
+  var channel = null;
+  var localUploading = false;
+  var localInfo = null;
+  var remoteInfo = null;
+  var releaseLockFn = null;
+  var watchingRelease = false;
+  var heartbeatTimer = null;
+  var staleTimer = null;
+  var listeners = [];
+
+  if ( typeof window !== 'undefined' && typeof window.BroadcastChannel === 'function' ) {
+    try {
+      channel = new window.BroadcastChannel( CHANNEL_NAME );
+    } catch ( e ) {
+      channel = null;
+    }
+  }
+
+  function postChannel( msg ) {
+    if ( channel ) {
+      try {
+        channel.postMessage( msg );
+      } catch ( e ) {}
+    }
+  }
+
+  function writeStorage( info ) {
+    try {
+      if ( info ) {
+        window.localStorage.setItem( STORAGE_KEY, JSON.stringify( {
+          tabId: tabId,
+          current: info.current || 1,
+          total: info.total || 1,
+          ts: Date.now()
+        } ) );
+      } else {
+        var raw = window.localStorage.getItem( STORAGE_KEY );
+        if ( raw ) {
+          var parsed = JSON.parse( raw );
+          if ( parsed && parsed.tabId === tabId ) {
+            window.localStorage.removeItem( STORAGE_KEY );
+          }
+        }
+      }
+    } catch ( e ) {}
+  }
+
+  function readStorageRemote() {
+    try {
+      var raw = window.localStorage.getItem( STORAGE_KEY );
+      if ( ! raw ) {
+        return null;
+      }
+      var parsed = JSON.parse( raw );
+      if ( ! parsed || parsed.tabId === tabId ) {
+        return null;
+      }
+      if ( typeof parsed.ts === 'number' && ( Date.now() - parsed.ts ) > STALE_MS ) {
+        return null;
+      }
+      return {
+        tabId: parsed.tabId,
+        current: parsed.current || 1,
+        total: parsed.total || 1,
+        ts: parsed.ts || Date.now()
+      };
+    } catch ( e ) {
+      return null;
+    }
+  }
+
+  function notify() {
+    var snapshot = remoteInfo ? {
+      tabId: remoteInfo.tabId,
+      current: remoteInfo.current || 1,
+      total: remoteInfo.total || 1
+    } : null;
+    for ( var i = 0; i < listeners.length; i++ ) {
+      try {
+        listeners[ i ]( snapshot );
+      } catch ( e ) {}
+    }
+  }
+
+  function scheduleStaleCheck() {
+    if ( hasWebLocks ) {
+      return;
+    }
+    if ( staleTimer ) {
+      clearTimeout( staleTimer );
+      staleTimer = null;
+    }
+    if ( remoteInfo ) {
+      staleTimer = setTimeout( function() {
+        staleTimer = null;
+        if ( ! localUploading ) {
+          setRemoteInfo( readStorageRemote() );
+        }
+      }, STALE_MS + 500 );
+    }
+  }
+
+  function watchWebLockRelease() {
+    if ( ! hasWebLocks || watchingRelease || localUploading ) {
+      return;
+    }
+    watchingRelease = true;
+    navigator.locks.request( LOCK_NAME, { mode: 'shared' }, function() {
+      watchingRelease = false;
+      if ( ! localUploading && remoteInfo ) {
+        setRemoteInfo( null );
+      }
+    } ).catch( function() {
+      watchingRelease = false;
+    } );
+  }
+
+  function setRemoteInfo( next ) {
+    var changed = ( ! remoteInfo && !! next )
+      || ( !! remoteInfo && ! next )
+      || ( remoteInfo && next && ( remoteInfo.tabId !== next.tabId || remoteInfo.current !== next.current || remoteInfo.total !== next.total ) );
+
+    remoteInfo = next;
+    if ( remoteInfo ) {
+      watchWebLockRelease();
+      scheduleStaleCheck();
+    } else if ( staleTimer ) {
+      clearTimeout( staleTimer );
+      staleTimer = null;
+    }
+
+    if ( changed ) {
+      notify();
+    }
+  }
+
+  function checkWebLocks() {
+    if ( ! hasWebLocks || typeof navigator.locks.query !== 'function' || localUploading ) {
+      return;
+    }
+    navigator.locks.query().then( function( state ) {
+      if ( localUploading ) {
+        return;
+      }
+      var held = state && state.held ? state.held : [];
+      var isHeld = false;
+      for ( var i = 0; i < held.length; i++ ) {
+        if ( held[ i ].name === LOCK_NAME && held[ i ].mode === 'exclusive' ) {
+          isHeld = true;
+          break;
+        }
+      }
+      if ( isHeld ) {
+        if ( ! remoteInfo ) {
+          setRemoteInfo( { tabId: 'remote', current: 1, total: 1 } );
+        } else {
+          watchWebLockRelease();
+        }
+      } else if ( remoteInfo ) {
+        setRemoteInfo( null );
+      }
+    } ).catch( function() {} );
+  }
+
+  if ( channel ) {
+    channel.onmessage = function( event ) {
+      var msg = event && event.data;
+      if ( ! msg || msg.tabId === tabId ) {
+        return;
+      }
+      if ( msg.type === 'ping' ) {
+        if ( localUploading && localInfo ) {
+          postChannel( {
+            type: 'status',
+            active: true,
+            tabId: tabId,
+            current: localInfo.current,
+            total: localInfo.total
+          } );
+        }
+      } else if ( msg.type === 'status' ) {
+        if ( msg.active ) {
+          setRemoteInfo( {
+            tabId: msg.tabId,
+            current: msg.current || 1,
+            total: msg.total || 1
+          } );
+        } else if ( ! remoteInfo || remoteInfo.tabId === msg.tabId || remoteInfo.tabId === 'remote' ) {
+          setRemoteInfo( null );
+        }
+      }
+    };
+  }
+
+  if ( ! hasWebLocks && typeof window !== 'undefined' ) {
+    window.addEventListener( 'storage', function( event ) {
+      if ( event.key !== STORAGE_KEY || localUploading ) {
+        return;
+      }
+      setRemoteInfo( readStorageRemote() );
+    } );
+  }
+
+  if ( typeof window !== 'undefined' ) {
+    window.addEventListener( 'pagehide', function() {
+      if ( localUploading ) {
+        postChannel( { type: 'status', active: false, tabId: tabId } );
+        if ( ! hasWebLocks ) {
+          writeStorage( null );
+        }
+      }
+    } );
+  }
+
+  function refresh() {
+    if ( localUploading ) {
+      return;
+    }
+    postChannel( { type: 'ping', tabId: tabId } );
+    if ( hasWebLocks ) {
+      checkWebLocks();
+    } else {
+      setRemoteInfo( readStorageRemote() );
+    }
+  }
+
+  function acquire( info, onConflict ) {
+    localUploading = true;
+    localInfo = {
+      current: ( info && info.current ) || 1,
+      total: ( info && info.total ) || 1
+    };
+
+    if ( hasWebLocks && ! releaseLockFn ) {
+      navigator.locks.request( LOCK_NAME, { ifAvailable: true }, function( lock ) {
+        if ( ! lock ) {
+          localUploading = false;
+          localInfo = null;
+          refresh();
+          if ( typeof onConflict === 'function' ) {
+            onConflict();
+          }
+          return;
+        }
+
+        if ( ! localUploading ) {
+          return;
+        }
+
+        postChannel( {
+          type: 'status',
+          active: true,
+          tabId: tabId,
+          current: localInfo ? localInfo.current : 1,
+          total: localInfo ? localInfo.total : 1
+        } );
+
+        return new Promise( function( resolve ) {
+          if ( ! localUploading ) {
+            resolve();
+          } else {
+            releaseLockFn = resolve;
+          }
+        } );
+      } ).catch( function() {} );
+    } else {
+      postChannel( {
+        type: 'status',
+        active: true,
+        tabId: tabId,
+        current: localInfo.current,
+        total: localInfo.total
+      } );
+
+      if ( ! hasWebLocks ) {
+        writeStorage( localInfo );
+        if ( heartbeatTimer ) {
+          clearInterval( heartbeatTimer );
+        }
+        heartbeatTimer = setInterval( function() {
+          if ( localUploading && localInfo ) {
+            writeStorage( localInfo );
+          }
+        }, HEARTBEAT_MS );
+      }
+    }
+  }
+
+  function updateStatus( info ) {
+    if ( ! localUploading ) {
+      return;
+    }
+    var nextCurrent = ( info && info.current ) || 1;
+    var nextTotal = ( info && info.total ) || 1;
+    if ( localInfo && localInfo.current === nextCurrent && localInfo.total === nextTotal ) {
+      return;
+    }
+    localInfo = { current: nextCurrent, total: nextTotal };
+    postChannel( {
+      type: 'status',
+      active: true,
+      tabId: tabId,
+      current: nextCurrent,
+      total: nextTotal
+    } );
+    if ( ! hasWebLocks ) {
+      writeStorage( localInfo );
+    }
+  }
+
+  function release() {
+    if ( ! localUploading ) {
+      return;
+    }
+    localUploading = false;
+    localInfo = null;
+
+    if ( heartbeatTimer ) {
+      clearInterval( heartbeatTimer );
+      heartbeatTimer = null;
+    }
+    if ( ! hasWebLocks ) {
+      writeStorage( null );
+    }
+
+    postChannel( { type: 'status', active: false, tabId: tabId } );
+
+    if ( releaseLockFn ) {
+      var resolve = releaseLockFn;
+      releaseLockFn = null;
+      resolve();
+    }
+  }
+
+  function subscribe( fn ) {
+    if ( typeof fn === 'function' && listeners.indexOf( fn ) === -1 ) {
+      listeners.push( fn );
+    }
+  }
+
+  refresh();
+
+  return {
+    isLockedByOtherTab: function() {
+      if ( localUploading ) {
+        return false;
+      }
+      if ( ! hasWebLocks && ! remoteInfo ) {
+        var stored = readStorageRemote();
+        if ( stored ) {
+          setRemoteInfo( stored );
+        }
+      }
+      return !! remoteInfo;
+    },
+    getRemoteInfo: function() {
+      return remoteInfo;
+    },
+    acquire: acquire,
+    updateStatus: updateStatus,
+    release: release,
+    refresh: refresh,
+    subscribe: subscribe
+  };
+} )();
+
+/**
  * Shared Media Uploader base for FV Player (S3/Coconut, Bunny Stream, etc.).
  *
  * Separates UI mounting, upload queue & job lifecycle, validation, and transport so
@@ -30,6 +412,7 @@ function fv_flowplayer_init_media_uploader( options ) {
     activeValidationJob = null,
     activeUploadJob = null,
     activeJobCount = 0,
+    showingRemoteLockNotice = false,
     currentJob = null,
     nextJobId = 1,
     isMultiple = typeof options.multiple === 'boolean'
@@ -367,6 +750,43 @@ function fv_flowplayer_init_media_uploader( options ) {
     return true; // Gecko + Webkit, Safari, Chrome etc.
   }
 
+  function formatRemoteLockMessage( info ) {
+    if ( info && info.total > 1 ) {
+      return 'Upload in progress in another browser tab (' + info.current + ' of ' + info.total + '). Please wait until it finishes.';
+    }
+    return 'Upload in progress in another browser tab. Please wait until it finishes.';
+  }
+
+  function buildLockInfo() {
+    var stats = computeBatchStats();
+    var current = stats.totalCount > 0 ? Math.min( stats.completedCount + 1, stats.totalCount ) : 1;
+    return {
+      current: current,
+      total: Math.max( 1, stats.totalCount )
+    };
+  }
+
+  function syncRemoteLockUi( remoteInfo ) {
+    if ( activeJobCount > 0 ) {
+      return;
+    }
+
+    if ( remoteInfo ) {
+      var msg = formatRemoteLockMessage( remoteInfo );
+      $uploadButton.prop( 'disabled', true );
+      $uploadInput.prop( 'disabled', true );
+      $progressDiv.text( msg ).attr( 'title', msg ).addClass( 'is-remote-lock' );
+      showingRemoteLockNotice = true;
+    } else {
+      $uploadButton.prop( 'disabled', false );
+      $uploadInput.prop( 'disabled', false );
+      if ( showingRemoteLockNotice ) {
+        $progressDiv.text( '' ).removeAttr( 'title' ).removeClass( 'is-remote-lock' );
+        showingRemoteLockNotice = false;
+      }
+    }
+  }
+
   function markJobActive( job ) {
     if ( job._countedActive ) {
       return;
@@ -380,6 +800,14 @@ function fv_flowplayer_init_media_uploader( options ) {
       if ( window.fv_player_media_browser && typeof window.fv_player_media_browser.set_upload_status === 'function' ) {
         window.fv_player_media_browser.set_upload_status( true );
       }
+      fv_player_upload_tab_lock.acquire( buildLockInfo(), function() {
+        cancelAllUploads( true );
+        var info = fv_player_upload_tab_lock.getRemoteInfo();
+        syncRemoteLockUi( info );
+        alert( formatRemoteLockMessage( info ) );
+      } );
+    } else {
+      fv_player_upload_tab_lock.updateStatus( buildLockInfo() );
     }
   }
 
@@ -396,6 +824,9 @@ function fv_flowplayer_init_media_uploader( options ) {
       if ( window.fv_player_media_browser && typeof window.fv_player_media_browser.set_upload_status === 'function' ) {
         window.fv_player_media_browser.set_upload_status( false );
       }
+      fv_player_upload_tab_lock.release();
+    } else {
+      fv_player_upload_tab_lock.updateStatus( buildLockInfo() );
     }
   }
 
@@ -998,6 +1429,13 @@ function fv_flowplayer_init_media_uploader( options ) {
       return null;
     }
 
+    if ( fv_player_upload_tab_lock.isLockedByOtherTab() ) {
+      var remoteInfo = fv_player_upload_tab_lock.getRemoteInfo();
+      syncRemoteLockUi( remoteInfo );
+      alert( formatRemoteLockMessage( remoteInfo ) );
+      return null;
+    }
+
     var singleCall = ( window.File && filesInput instanceof window.File ) || ( typeof filesInput === 'object' && typeof filesInput.name === 'string' && typeof filesInput.size === 'number' );
 
     if ( ! isMultiple ) {
@@ -1030,19 +1468,23 @@ function fv_flowplayer_init_media_uploader( options ) {
       }
 
       var job = createJob( file, captureDefaultContext( file ) );
+      jobs.push( job );
+      createdJobs.push( job );
+
       if ( preflightError ) {
         job.status = 'error';
         job.error = preflightError;
       } else {
         markJobActive( job );
       }
-
-      jobs.push( job );
-      createdJobs.push( job );
     }
 
     if ( ! createdJobs.length ) {
       return singleCall ? null : [];
+    }
+
+    if ( activeJobCount > 0 ) {
+      fv_player_upload_tab_lock.updateStatus( buildLockInfo() );
     }
 
     renderOverlay();
@@ -1222,6 +1664,8 @@ function fv_flowplayer_init_media_uploader( options ) {
 
     if ( $targetDiv.data( 'fvUploaderInitialized' ) ) {
       bindElements( $targetDiv, $targetOverlay );
+      syncRemoteLockUi( fv_player_upload_tab_lock.getRemoteInfo() );
+      fv_player_upload_tab_lock.refresh();
       return;
     }
     $targetDiv.data( 'fvUploaderInitialized', true );
@@ -1279,7 +1723,14 @@ function fv_flowplayer_init_media_uploader( options ) {
 
     recreate_file_input( file_select_input_name, file_select_input_class );
 
+    syncRemoteLockUi( fv_player_upload_tab_lock.getRemoteInfo() );
+    fv_player_upload_tab_lock.refresh();
+
     $uploadButton.on( 'click', function() {
+      if ( fv_player_upload_tab_lock.isLockedByOtherTab() ) {
+        syncRemoteLockUi( fv_player_upload_tab_lock.getRemoteInfo() );
+        return;
+      }
       $uploadInput.trigger( 'click' );
     } );
 
@@ -1287,6 +1738,8 @@ function fv_flowplayer_init_media_uploader( options ) {
       cancelAllUploads( true );
     } );
   }
+
+  fv_player_upload_tab_lock.subscribe( syncRemoteLockUi );
 
   // Are we loading into a custom element?
   if ( options.container ) {

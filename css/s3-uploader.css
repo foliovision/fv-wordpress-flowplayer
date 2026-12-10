@@ -28,6 +28,11 @@
 .fv-player-s3-upload-progress, .fv-player-upload-progress {
     white-space: nowrap;
 }
+.fv-player-upload-progress.is-remote-lock {
+    color: #50575e;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 
 /* WordPress buttons.css adds margin-bottom: 4px to .wp-core-ui .button below 782px, which would push our buttons 2px above the Choose button */
 .fv-player-upload_buttons .fv-player-s3-upload-buttons .button,
