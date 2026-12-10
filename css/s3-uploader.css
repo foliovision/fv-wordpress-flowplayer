@@ -113,6 +113,10 @@
 .fv-player-upload-overlay-card.is-error {
     border-color: #d63638;
 }
+.fv-player-upload-overlay-card.is-dragover {
+    border-color: #2271b1;
+    box-shadow: 0 0 0 2px rgb(34 113 177 / 0.25), 0 8px 30px rgb(0 0 0 / 0.12);
+}
 
 .fv-player-upload-overlay-header {
     display: flex;
@@ -145,15 +149,20 @@
     flex-direction: column;
     gap: 12px;
     overflow-y: auto;
+    max-height: 320px;
 }
 .fv-player-upload-overlay-item {
     display: flex;
     flex-direction: column;
     gap: 8px;
 }
+.fv-player-upload-overlay-item + .fv-player-upload-overlay-item {
+    padding-top: 12px;
+    border-top: 1px solid #f0f0f1;
+}
 .fv-player-upload-overlay-item-row {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 12px;
     min-width: 0;
@@ -167,12 +176,40 @@
     text-overflow: ellipsis;
     min-width: 0;
 }
+.fv-player-upload-overlay-item-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
 .fv-player-upload-overlay-item-size {
     font-size: 12px;
     color: #646970;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    flex-shrink: 0;
+}
+.fv-player-upload-overlay-item-cancel {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: #646970;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.fv-player-upload-overlay-item-cancel:hover {
+    background: rgb(0 0 0 / 0.07);
+    color: #b32d2e;
+}
+.fv-player-upload-overlay-item-cancel:focus-visible {
+    outline: 2px solid #2271b1;
+    outline-offset: 1px;
 }
 
 .fv-player-upload-overlay-status {
@@ -180,6 +217,13 @@
     color: #50575e;
     font-variant-numeric: tabular-nums;
     line-height: 1.45;
+}
+.fv-player-upload-overlay-item.is-completed .fv-player-upload-overlay-status {
+    color: #007017;
+    font-weight: 500;
+}
+.fv-player-upload-overlay-item.is-cancelled .fv-player-upload-overlay-status {
+    color: #787c82;
 }
 .fv-player-upload-overlay-item.is-error .fv-player-upload-overlay-status {
     color: #b32d2e;
