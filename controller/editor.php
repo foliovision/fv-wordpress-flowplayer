@@ -135,8 +135,13 @@ function fv_player_shortcode_editor_scripts_enqueue( $extra_args = array() ) {
  * fv_player_editor_conf.
  *
  * Any user who can write posts can use the shortcode, like a Contributor, and
- * KSES does not see the HTML in the shortcode attributes as these are decoded
- * with stripcslashes(), so \x3c becomes <.
+ * KSES does not see the HTML in the shortcode attributes:
+ * - before WordPress 7.1.5 these are decoded with stripcslashes(), so \x3c becomes <
+ * - since WordPress 7.1.5 \x3c becomes &lt; instead
+ * - &lt; can also be typed in directly
+ *
+ * wp_localize_script() then runs html_entity_decode() on the values, so &lt;
+ * becomes < too. That's why we check the values after the same decoding.
  *
  * @param array $extra_args {
  *   @type string $field    jQuery selector of the field with the shortcode
@@ -157,7 +162,12 @@ function fv_player_editor_sanitize_shortcode_args( $extra_args ) {
 
   // jQuery( '<img ...>' ) would create the HTML element rather than find it,
   // so "<" is never allowed. CSS selectors do not need it, while ">" is fine.
-  if ( ! empty( $extra_args['field'] ) && is_string( $extra_args['field'] ) && false === strpos( $extra_args['field'], '<' ) ) {
+  // Decode the same way as wp_localize_script() does.
+  if (
+    ! empty( $extra_args['field'] ) &&
+    is_string( $extra_args['field'] ) &&
+    false === strpos( html_entity_decode( $extra_args['field'], ENT_QUOTES, 'UTF-8' ), '<' )
+  ) {
     $sanitized['field'] = trim( $extra_args['field'] );
   }
 
@@ -173,7 +183,8 @@ function fv_player_editor_sanitize_shortcode_args( $extra_args ) {
     }
 
     $items = array();
-    foreach ( explode( ',', $extra_args[ $key ] ) as $item ) {
+    // Decode first, so that &lt;img&gt; gives "img" rather than "ltimggt"
+    foreach ( explode( ',', html_entity_decode( $extra_args[ $key ], ENT_QUOTES, 'UTF-8' ) ) as $item ) {
       $item = preg_replace( '~[^A-Za-z0-9_-]~', '', $item );
       if ( '' !== $item ) {
         $items[] = $item;

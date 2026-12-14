@@ -6,7 +6,9 @@ require_once( dirname(__FILE__).'/../../../controller/editor.php');
 /**
  * The [fvplayer_editor] shortcode can be used by any user who can write posts,
  * like a Contributor. KSES does not see the HTML in the shortcode attributes,
- * as \x3c is turned into < by stripcslashes() in shortcode_parse_atts().
+ * as \x3c is turned into < by stripcslashes() in shortcode_parse_atts() before
+ * WordPress 7.1.5 and into &lt; since then. wp_localize_script() then turns
+ * &lt; into <.
  *
  * The field attribute goes into fv_player_editor_conf.field_selector which is
  * used as a jQuery selector, and jQuery( '<img ...>' ) creates the HTML.
@@ -18,10 +20,15 @@ final class FV_Player_EditorShortcodeTest extends FV_Player_UnitTestCase {
 
     // Start with fresh scripts to not see the fv_player_editor_conf of the other tests
     $GLOBALS['wp_scripts'] = null;
+    $GLOBALS['wp_styles']  = null;
   }
 
   protected function tearDown(): void {
+    // The editor enqueues the wp-components style, which would be printed by the
+    // wp_footer of the other tests. Then wp_maybe_inline_styles() complains as
+    // the test suite does not have the built CSS files.
     $GLOBALS['wp_scripts'] = null;
+    $GLOBALS['wp_styles']  = null;
 
     parent::tearDown();
   }
@@ -55,6 +62,21 @@ final class FV_Player_EditorShortcodeTest extends FV_Player_UnitTestCase {
       'field with HTML later in the string is removed' => array(
         array( 'field' => '#x, <img src=x onerror=alert(1)>' ),
         array(),
+      ),
+
+      'field with encoded HTML is removed' => array(
+        array( 'field' => '&lt;img src=x onerror=alert(1)&gt;' ),
+        array(),
+      ),
+
+      'field with numeric encoded HTML is removed' => array(
+        array( 'field' => '&#60;img src=x onerror=alert(1)&#62;' ),
+        array(),
+      ),
+
+      'hide with encoded HTML' => array(
+        array( 'hide' => 'splash,&lt;img&gt;' ),
+        array( 'hide' => array( 'splash', 'img' ) ),
       ),
 
       'field must be a string' => array(
