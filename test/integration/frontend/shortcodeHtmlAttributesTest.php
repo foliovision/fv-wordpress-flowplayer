@@ -5,9 +5,13 @@ require_once( dirname(__FILE__).'/../fv-player-unittest-case.php');
 /**
  * The error="" and admin_warning="" shortcode attributes are output as HTML.
  *
- * WordPress decodes shortcode attribute values with stripcslashes(), so
- * "\x3c" and "\x3e" become "<" and ">" only after kses has approved the
- * comment or post. The player must sanitize these values on output.
+ * Before WordPress 7.1.5 shortcode attribute values are decoded with
+ * stripcslashes(), so "\x3c" and "\x3e" become "<" and ">" only after kses has
+ * approved the comment or post. The player must sanitize these values on output.
+ *
+ * Since WordPress 7.1.5 these become "&lt;" and "&gt;", so the HTML is shown as
+ * text. So we check that no HTML tag has the onerror attribute, as the text
+ * can still contain "onerror".
  *
  * For shortcodes in comments see untrustedShortcodeAttributesTest.php
  */
@@ -26,7 +30,7 @@ final class FV_Player_ShortcodeHtmlAttributesTest extends FV_Player_UnitTestCase
     $output = do_shortcode( $this->error_payload );
 
     $message = $this->get_error_message_html( $output );
-    $this->assertStringNotContainsStringIgnoringCase( 'onerror', $message );
+    $this->assertDoesNotMatchRegularExpression( '~<[^>]*\bonerror~i', $message );
 
     // The only other place where the error is used is the data-error attribute which is escaped
     $this->assertStringNotContainsString( '<img src=/fvpoc404', $output );
@@ -34,7 +38,8 @@ final class FV_Player_ShortcodeHtmlAttributesTest extends FV_Player_UnitTestCase
   }
 
   public function testErrorAttributeKeepsSafeHtml() {
-    $output = do_shortcode( '[fvplayer src="https://cdn.site.com/video.mp4" error="Please \x3ca href=\x27https://example.com/login\x27\x3elog in\x3c/a\x3e to watch."]' );
+    // Since WordPress 7.1.5 the HTML cannot be put in with "\x3c", so it's written as it is
+    $output = do_shortcode( '[fvplayer src="https://cdn.site.com/video.mp4" error="Please <a href=\'https://example.com/login\'>log in</a> to watch."]' );
 
     $message = $this->get_error_message_html( $output );
     $this->assertStringContainsString( 'https://example.com/login', $message );
@@ -44,7 +49,7 @@ final class FV_Player_ShortcodeHtmlAttributesTest extends FV_Player_UnitTestCase
   public function testAdminWarningAttributeIsSanitized() {
     $output = do_shortcode( $this->admin_warning_payload );
 
-    $this->assertStringNotContainsStringIgnoringCase( 'onerror', $output );
+    $this->assertDoesNotMatchRegularExpression( '~<[^>]*\bonerror~i', $output );
   }
 
   public function testAdminWarningAttributeKeepsSafeHtml() {
