@@ -3,7 +3,7 @@ Contributors: FolioVision
 Donate link: https://foliovision.com/donate
 Tags: video player, mobile video, html5 video, Vimeo, html5 player, youtube player, youtube playlist, video playlist, Cloudfront, HLS
 Requires at least: 5.7
-Tested up to: 7.1
+Tested up to: 7.2
 Stable tag: trunk
 License: GPLv3 or later
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
@@ -209,6 +209,10 @@ The problem is probably in AdBlock. If it's active, the overlay ads will be bloc
 5. Video checker helps you find issues with your video encoding
 
 == Changelog ==
+
+= 8.2.3 - 2026-12-14 =
+
+* Bugfix: Settings tabs broken in WordPress 7.2
 
 = 8.2.2 - 2026-12-03 =
 
