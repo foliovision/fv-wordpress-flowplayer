@@ -31,6 +31,19 @@ final class FV_Player_ShortcodeTestCase extends FV_Player_UnitTestCase {
     remove_action( 'wp_head', 'wp_print_auto_sizes_contain_css_fix', 1 );
     add_filter( 'wp_resource_hints', '__return_empty_array' );
 
+    // WordPress 6.9+ hoists late-printed styles for classic themes using the template output buffer,
+    // which this test does not use. Without this, it adds the wp-block-styles-placeholder
+    // and wp-global-styles-placeholder inline styles into wp_head.
+    // wp_styles() makes sure wp_load_classic_theme_block_styles_on_demand() already added the action.
+    add_action(
+      'wp_enqueue_scripts',
+      function() {
+        wp_styles();
+        remove_action( 'wp_template_enhancement_output_buffer_started', 'wp_hoist_late_printed_styles' );
+      },
+      1
+    );
+
     // Avoid certain CSS files which WordPress started to include as the block themes become the new default
     add_action(
       'wp_enqueue_scripts',
@@ -55,6 +68,9 @@ final class FV_Player_ShortcodeTestCase extends FV_Player_UnitTestCase {
       function() {
         // inline style with "Core styles: block-supports"
         wp_dequeue_style( 'core-block-supports' );
+
+        // WordPress 6.9+ enqueues global-styles-inline-css at wp_footer priority 1 for classic themes
+        wp_dequeue_style( 'global-styles' );
       }
     );
 
