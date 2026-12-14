@@ -247,9 +247,14 @@ private function sanitize_untrusted_shortcodes_worker( $match, $extra_attributes
  * Encode shortcode attribute value to be put in double quotes.
  *
  * shortcode_parse_atts() decodes the value with stripcslashes(), so the
- * shortcode gives back exactly the same value. Quotes and square brackets
- * would break the shortcode and < and > are encoded to not put HTML tags into
- * the stored text.
+ * backslash and square brackets give back exactly the same value. Square
+ * brackets would break the shortcode.
+ *
+ * Quotes would break the shortcode too and < and > are encoded to not put HTML
+ * tags into the stored text. These use HTML entities as since WordPress 7.1.5
+ * shortcode_parse_atts() turns \x22, \x3c and \x3e into &quot;, &lt; and &gt;
+ * anyway. Older WordPress keeps the entities as they are, so the stored text
+ * and the value FV Player gets are the same with any WordPress version.
  *
  * @param string $value The attribute value.
  * @return string The encoded value.
@@ -257,7 +262,7 @@ private function sanitize_untrusted_shortcodes_worker( $match, $extra_attributes
 public function shortcode_attribute_encode( $value ) {
   return str_replace(
     array( '\\', '"', '[', ']', '<', '>' ),
-    array( '\\\\', '\x22', '\x5b', '\x5d', '\x3c', '\x3e' ),
+    array( '\\\\', '&quot;', '\x5b', '\x5d', '&lt;', '&gt;' ),
     $value
   );
 }

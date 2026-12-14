@@ -290,13 +290,14 @@ final class FV_Player_UntrustedShortcodeAttributesTest extends FV_Player_UnitTes
       'escaped and same shortcode'     => array( '[[fvplayer ad="x"]] [fvplayer ad="x"]', '[[fvplayer ad="x"]] [fvplayer]' ),
       'multiple shortcodes'            => array( '[fvplayer id="1" ad="x"][fvplayer id="2" popup="y"]', '[fvplayer id="1"][fvplayer id="2"]' ),
       'other text and shortcodes kept' => array( 'Hello [gallery ids="1,2"] [fvplayer id="1" ad="x"] bye', 'Hello [gallery ids="1,2"] [fvplayer id="1"] bye' ),
-      'HTML is encoded'                => array( '[fvplayer caption="' . $img . '"]', '[fvplayer caption="\x3cimg src=/x onerror=alert(1)//\x3e"]' ),
+      'HTML is encoded'                => array( '[fvplayer caption="' . $img . '"]', '[fvplayer caption="&lt;img src=/x onerror=alert(1)//&gt;"]' ),
       'no shortcode'                   => array( 'Just text', 'Just text' ),
     );
   }
 
   /**
-   * Values which need encoding must give back the same attributes.
+   * Values which need encoding must give back the same attributes, except for
+   * the quotes and HTML tags which come back as HTML entities.
    */
   public function testSanitizeUntrustedShortcodesRoundTrip() {
     $atts = array(
@@ -315,7 +316,9 @@ final class FV_Player_UntrustedShortcodeAttributesTest extends FV_Player_UnitTes
     $this->assertSame( $shortcode, $sanitized );
 
     $this->assertSame( 1, preg_match( '/' . get_shortcode_regex( array( 'fvplayer' ) ) . '/', $sanitized, $m ) );
-    $this->assertSame( $atts, shortcode_parse_atts( $m[3] ) );
+    $expected            = $atts;
+    $expected['caption'] = 'He said &quot;hi&quot; [really] C:\new\x22 &lt;b&gt;bold&lt;/b&gt; it\'s';
+    $this->assertSame( $expected, shortcode_parse_atts( $m[3] ) );
 
     // And again, nothing changes
     $this->assertSame( $sanitized, FV_Player_Sanitize_User_Input()->sanitize_untrusted_shortcodes( $sanitized ) );
@@ -339,7 +342,7 @@ final class FV_Player_UntrustedShortcodeAttributesTest extends FV_Player_UnitTes
     $this->assertSame(
       array(
         '[fvplayer id="123" src="https://cdn.site.com/video.mp4" caption="My caption"]',
-        '[fvplayer id="7" caption="Quote \x22 and back\\\\slash"]',
+        '[fvplayer id="7" caption="Quote &quot; and back\\\\slash"]',
       ),
       get_user_meta( $user_id, $meta )
     );
