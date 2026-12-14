@@ -22,19 +22,32 @@ include_once("../../vendor/yoast/phpunit-polyfills/phpunitpolyfills-autoload.php
 // let whoever is listening know we're in test mode
 define('PHPUnitTestMode', true);
 
-// Activates this plugin in WordPress so it can be tested.
-$GLOBALS['wp_tests_options'] = array(
-	'active_plugins' => array(
-	  'fv-player/fv-player.php',
-  )
-);
-
 // If the develop repo location is defined (as WP_DEVELOP_DIR), use that
 // location. Otherwise, we'll just assume that this plugin is installed in a
 // WordPress develop SVN checkout.
 
 if( false !== getenv( 'WP_DEVELOP_DIR' ) ) {
-	require getenv( 'WP_DEVELOP_DIR' ) . '/tests/phpunit/includes/bootstrap.php';
+	$fv_player_tests_dir = getenv( 'WP_DEVELOP_DIR' ) . '/tests/phpunit';
 } else {
-	require '../testSuite/tests/phpunit/includes/bootstrap.php';
+	$fv_player_tests_dir = '../testSuite/tests/phpunit';
 }
+
+// Gives us tests_add_filter()
+require_once $fv_player_tests_dir . '/includes/functions.php';
+
+/**
+ * Load FV Player while WordPress loads, the 'active_plugins' above does not do it as FV Player
+ * is not in the WP_PLUGIN_DIR of the test suite.
+ *
+ * It has to happen before the first test class starts, as WP_UnitTestCase_Base::set_up_before_class()
+ * takes a snapshot of the options table and restores it after each test class. If FV Player
+ * created its 'fvwpflowplayer' option later, it would be deleted after the first test class.
+ */
+tests_add_filter(
+	'muplugins_loaded',
+	function() {
+		require_once dirname( __DIR__, 2 ) . '/fv-player.php';
+	}
+);
+
+require $fv_player_tests_dir . '/includes/bootstrap.php';

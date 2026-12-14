@@ -32,8 +32,6 @@ final class FV_Player_S3BrowserAjaxTestCase extends FV_Player_Ajax_UnitTestCase 
 
     self::$s3_browser = new FV_Player_Media_Browser_S3( 'wp_ajax_load_s3_assets' );
 
-    parent::wpSetUpBeforeClass();
-
     $fv_fp->_set_conf($_POST);
 
     $fv_fp->conf;

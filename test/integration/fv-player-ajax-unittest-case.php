@@ -53,24 +53,6 @@ abstract class FV_Player_Ajax_UnitTestCase extends WP_Ajax_UnitTestCase {
     return $html;
   }
 
-  // we need to set up PRO player with an appropriate key, or the PRO player won't work
-  public static function wpSetUpBeforeClass() {
-    global $fv_fp;
-
-    // without this included, fv_wp_flowplayer_delete_extensions_transients() would not be found
-    //include_once "../../../fv-wordpress-flowplayer/controller/backend.php";
-
-    // include the flowplayer loader
-    include_once "../../fv-player.php";
-
-    // include the PRO plugin class, so it can intercept data saving
-    // and update the ads structure as needed for saving
-    //include_once "../../beta/fv-player-pro.class.php";
-
-    // save initial settings
-    //$fv_fp->_set_conf();
-  }
-
   protected function tearDown(): void {
     parent::tearDown();
 

@@ -21,9 +21,6 @@ final class FV_Player_BunnyStreamUploadTest extends FV_Player_UnitTestCase {
   private $created_video_ids = array();
 
   public static function wpSetUpBeforeClass() {
-    // Loads FV Player, so that $fv_fp exists
-    parent::wpSetUpBeforeClass();
-
     $plugin_dir = dirname( __FILE__ ) . '/../../..';
 
     include_once $plugin_dir . '/models/class.fv-player-bunny_stream-api.php';
