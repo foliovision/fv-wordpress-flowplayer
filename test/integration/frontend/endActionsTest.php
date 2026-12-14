@@ -102,7 +102,7 @@ final class FV_Player_EndActionsTest extends FV_Player_UnitTestCase {
 
   public function testEndActionsPopupHTML() {
 
-    $html = '<h1>Title</h1><a href="https://foliovision.com/2018/07/panamax"><img src="https://cdn.foliovision.com/images/2018/07/PanamaX-5-400x239.jpg" class="alignleft post-image entry-image lazyloaded " alt="PanamaX" itemprop="image" sizes="(max-width: 400px) 100vw, 400px" srcset="https://cdn.foliovision.com/images/2018/07/PanamaX-5-400x239.jpg 400w, https://cdn.foliovision.com/images/2018/07/PanamaX-5.jpg 1128w" width="400" height="239"></a>';
+    $html = '<h1>Title</h1><a href="https://foliovision.com/2018/07/panamax"><img alt="PanamaX" class="alignleft post-image entry-image lazyloaded " height="239" itemprop="image" sizes="(max-width: 400px) 100vw, 400px" src="https://cdn.foliovision.com/images/2018/07/PanamaX-5-400x239.jpg" srcset="https://cdn.foliovision.com/images/2018/07/PanamaX-5-400x239.jpg 400w, https://cdn.foliovision.com/images/2018/07/PanamaX-5.jpg 1128w" width="400"></a>';
 
     $output = apply_filters( 'the_content', '[fvplayer src="https://cdn.site.com/video.mp4" share="no" embed="false" popup="'.addslashes( $html ).'"]' );
 
