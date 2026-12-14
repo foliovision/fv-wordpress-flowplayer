@@ -44,17 +44,18 @@ final class FV_Player_ProfileVideosTestCase extends FV_Player_UnitTestCase {
       'Profile screen should contain the third video'
     );
 
+    // Since WordPress 7.2 wp_kses_post() writes the attributes with double quotes
     $this->assertTrue(
-      substr_count( $output, "<button class='button fv-player-editor-button'>Edit Video</button>" ) === 3,
+      preg_match_all( "~<button class=[\"']button fv-player-editor-button[\"']>Edit Video</button>~", $output ) === 3,
       'Profile screen should contain 3 "Edit Video" buttons'
     );
 
     $this->assertTrue(
-      substr_count( $output, "<button class='button fv-player-editor-more' style='display:none'>Add Another Video</button>" ) === 3,
+      preg_match_all( "~<button class=[\"']button fv-player-editor-more[\"'] style=[\"']display: ?none;?[\"']>Add Another Video</button>~", $output ) === 3,
       'Profile screen should contain 3 hidden "Add Video" buttons'
     );
 
-    preg_match_all( "~<input.*?name='fv_player_videos\[_fv_player_user_video\]\[\d+\]\[\]' type='hidden' value='\[fvplayer src=~", $output, $matches );
+    preg_match_all( "~<input[^>]*?name=[\"']fv_player_videos\[_fv_player_user_video\]\[\d+\]\[\][\"'] type=[\"']hidden[\"'] value=[\"']\[fvplayer src=~", $output, $matches );
 
     $this->assertTrue(
       count( $matches[0] ) === 3,
