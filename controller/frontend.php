@@ -39,10 +39,11 @@ function fv_flowplayer_remove_bad_scripts() {
   if( isset( $wp_scripts->registered['flowplayer'], $wp_scripts->registered['flowplayer']->src ) ) {
     $src = $wp_scripts->registered['flowplayer']->src;
 
-    if (
-      stripos( $src, 'fv-player/') === false &&
-      stripos( $src, 'fv-wordpress-flowplayer/') === false
-    ) {
+    if ( ! is_string( $src ) ) {
+      return;
+    }
+
+    if ( stripos( $src, trailingslashit( flowplayer::get_plugin_url() ) ) !== 0 ) {
       wp_deregister_script( 'flowplayer' );
     }
   }
