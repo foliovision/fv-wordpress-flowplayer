@@ -883,7 +883,11 @@ class flowplayer_frontend extends flowplayer
             $this->ret['html'] .= '<div class="fp-controls"><a class="fp-icon fp-playbtn"></a><div class="fp-timeline fp-bar"></div></div>';
 
           } else {
-            $this->ret['html'] .= '<noscript>Please enable JavaScript</noscript>' . $this->get_play_button() . $preload;
+            global $wp_version;
+            if ( ! empty( $wp_version ) && version_compare( $wp_version, '7.2', '<' ) ) {
+              $this->ret['html'] .= '<noscript>Please enable JavaScript</noscript>';
+            }
+            $this->ret['html'] .= $this->get_play_button() . $preload;
           }
 
           $this->ret['html'] .= '</div>'."\n";
