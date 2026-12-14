@@ -231,6 +231,8 @@ include_once(dirname( __FILE__ ) . '/models/lms-teaching.class.php');
 
 include_once(dirname( __FILE__ ) . '/models/tutor-lms.class.php');
 
+include_once(dirname( __FILE__ ) . '/models/beaver-builder.class.php');
+
 include_once(dirname( __FILE__ ) . '/models/open-graph.php');
 include_once(dirname( __FILE__ ) . '/models/x-cards.php');
 

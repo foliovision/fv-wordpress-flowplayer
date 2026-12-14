@@ -277,8 +277,15 @@ function fv_player_editor_get_frontend_scripts( $wp_scripts = null ) {
  * and extensions have enqueued their front-end assets).
  */
 function fv_player_editor_frontend_scripts() {
-  remove_action( 'admin_print_footer_scripts', 'fv_player_editor_frontend_scripts', 5 );
-  remove_action( 'wp_print_footer_scripts', 'fv_player_editor_frontend_scripts', 5 );
+  /**
+   * Run only once. We do not use remove_action() here as removing the only callback of the running priority
+   * makes WP_Hook skip the next priority, which is _wp_footer_scripts() and so no footer scripts would print.
+   */
+  static $done = false;
+  if ( $done ) {
+    return;
+  }
+  $done = true;
 
   if ( ! wp_script_is( 'fvwpflowplayer-shortcode-editor', 'enqueued' ) && ! wp_script_is( 'fvwpflowplayer-shortcode-editor', 'done' ) ) {
     return;
