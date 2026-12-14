@@ -2249,7 +2249,7 @@ add_meta_box( 'fv_flowplayer_usage', __( 'Usage', 'fv-player' ), 'fv_flowplayer_
         <?php foreach($fv_player_aSettingsTabs as $key => $val):?>
         <a href="#postbox-container-<?php echo esc_attr( $val['hash'] ); ?>" class="nav-tab<?php if( $key == 0 ) : ?> nav-tab-active<?php endif; ?>" style="outline: 0px;"><?php echo wp_strip_all_tags( $val['name'] );?></a>
         <?php endforeach;?>
-        <div id="fv_player_js_warning" style=" margin: 8px 40px; display: inline-block; color: darkgrey;" >There Is a Problem with JavaScript.</div>
+        <div id="fv_player_js_warning" style=" margin: 4px 40px; display: inline-block; color: darkgrey;" >There Is a Problem with JavaScript.</div>
         <style>
           #fv_player_js_warning {
             animation: cssAnimation 0s 5s forwards;
