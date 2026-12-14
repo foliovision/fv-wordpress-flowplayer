@@ -1665,11 +1665,11 @@ class flowplayer extends FV_Wordpress_Flowplayer_Plugin_Private {
 
       if( isset($aArgs['liststyle']) ){
         $limit = 150;
-        if( isset($aArgs['liststyle']) && in_array( $this->aCurArgs['liststyle'], array( 'version-one', 'version-two' ) ) ) {
+        if( isset($aArgs['liststyle']) && in_array( $aArgs['liststyle'], array( 'version-one', 'version-two' ) ) ) {
           $limit = 200;
         }
 
-        if( in_array( $this->aCurArgs['liststyle'], array( 'version-one', 'version-two' ) ) ) {
+        if( in_array( $aArgs['liststyle'], array( 'version-one', 'version-two' ) ) ) {
           $items = "<div class='fv-playlist-draggable'>".$items."</div>";
           $items .= "<div class='fv-playlist-slider-controls'>
           <button class='fv-playlist-left-arrow'></button>
@@ -1685,9 +1685,9 @@ class flowplayer extends FV_Wordpress_Flowplayer_Plugin_Private {
        *
        * We don't need it if playlists is in lightbox = using slider playlist style.
        */
-      if ( ! empty( $this->aCurArgs['liststyle'] ) && ! in_array( $this->aCurArgs['liststyle'], array( 'slider' ) ) && ! did_action( 'et_before_main_content' ) ) {
+      if ( ! empty( $aArgs['liststyle'] ) && ! in_array( $aArgs, array( 'slider' ) ) && ! did_action( 'et_before_main_content' ) ) {
         $script_fit_thumbs = '';
-        if( isset($aArgs['liststyle']) && in_array( $this->aCurArgs['liststyle'], array( 'polaroid', 'version-one', 'version-two' ) ) ) {
+        if( isset($aArgs['liststyle']) && in_array( $aArgs['liststyle'], array( 'polaroid', 'version-one', 'version-two' ) ) ) {
           $script_fit_thumbs = "
           var w = getComputedStyle( el ).width;
           while ( w === 'auto' && el.parentNode ) {
@@ -1714,7 +1714,7 @@ class flowplayer extends FV_Wordpress_Flowplayer_Plugin_Private {
         $sHTML .= "\t<script>" . $script . "</script>\n";
       }
 
-      if( isset($aArgs['liststyle']) && $this->aCurArgs['liststyle'] == 'slider' ) {
+      if( isset($aArgs['liststyle']) && $aArgs['liststyle'] == 'slider' ) {
         $sHTML = "<div class='fv-playlist-slider-wrapper'>".$sHTML."</div>\n";
       }
 
