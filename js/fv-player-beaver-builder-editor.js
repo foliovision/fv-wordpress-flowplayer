@@ -15,6 +15,12 @@ document.addEventListener( 'DOMContentLoaded', function () {
 		return;
 	}
 
+	/**
+	 * WordPress button styles are scoped to .wp-core-ui which is the body class in wp-admin.
+	 * We are on the front-end, so we add it to the FV Player Editor only, not to affect the Beaver Builder UI.
+	 */
+	jQuery( '#fv-player-editor-modal' ).addClass( 'wp-core-ui' );
+
 	var field_selector = '.fl-builder-settings .fv-player-beaver-builder-field',
 
 		// The FV Player module field which opened the FV Player Editor and its value at that time
