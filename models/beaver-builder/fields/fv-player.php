@@ -20,7 +20,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 	<div class="edit-video"<# if ( ! data.value ) { #> style="display:none"<# } #>>
 		<button type="button" class="fl-builder-button fl-builder-button-primary fv-player-editor-button"><?php esc_html_e( 'Edit Video', 'fv-player' ); ?></button>
-		<button type="button" class="fl-builder-button fv-player-editor-remove"><?php esc_html_e( 'Remove Video', 'fv-player' ); ?></button>
 	</div>
 
 	<div class="add-video"<# if ( data.value ) { #> style="display:none"<# } #>>
