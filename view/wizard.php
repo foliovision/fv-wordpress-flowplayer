@@ -881,9 +881,21 @@ var fv_Player_site_base = '<?php echo home_url('/') ?>';
           <a class="playlist_edit button hide-if-playlist-active" href="#" data-create="<?php esc_attr_e('Add another video into playlist', 'fv_flowplayer'); ?>" data-edit="<?php esc_attr_e('Back to playlist', 'fv_flowplayer'); ?>"><?php esc_html_e('Add another video into playlist', 'fv_flowplayer'); ?></a>
 
           <?php
-          if( function_exists('get_current_screen') && current_user_can('edit_posts') ) :
-            $screen = get_current_screen();
-            if ( isset( $screen->parent_base ) && $screen->parent_base != 'fv_player' ) : ?>
+          if( current_user_can('edit_posts') ) :
+            $show_pick_existing_player = false;
+
+            if ( function_exists('get_current_screen') ) {
+              $screen = get_current_screen();
+              $show_pick_existing_player = isset( $screen->parent_base ) && $screen->parent_base != 'fv_player';
+            }
+
+            /**
+             * Show the "Pick existing player" button, by default only on wp-admin screens other than wp-admin -> FV Player.
+             * Front-end page builders like Beaver Builder enable it with this filter.
+             *
+             * @param bool $show_pick_existing_player
+             */
+            if ( apply_filters( 'fv_player_editor_show_pick_existing_player', $show_pick_existing_player ) ) : ?>
               <a class="copy_player button" href="#"><?php esc_html_e( 'Pick existing player', 'fv_flowplayer' ); ?></a>
             <?php endif;
           endif; ?>

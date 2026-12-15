@@ -159,6 +159,9 @@ class FV_Player_Beaver_Builder {
 
 		do_action( 'fv_player_skip_js_optimize' );
 
+		// The editor is on the front-end, so it would not show "Pick existing player" otherwise, see view/wizard.php
+		add_filter( 'fv_player_editor_show_pick_existing_player', '__return_true' );
+
 		// Same as the [fvplayer_editor] shortcode as the editor code is only loaded for wp-admin
 		include_once ABSPATH . '/wp-admin/includes/plugin.php';
 		include_once __DIR__ . '/../controller/editor.php';
