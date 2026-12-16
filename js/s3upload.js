@@ -101,7 +101,8 @@ S3MultiUpload.prototype.sanitizeFilename = function(filename) {
 };
 
 /**
- * Uploads the first 5MB of the file for validation
+ * Uploads the first 5MB of the file for validation, onValidationSuccess() or onValidationError() tells the result.
+ * Then pass the onValidationSuccess() data to start() to upload the file.
  */
 S3MultiUpload.prototype.validateFile = function() {
     var self = this;
@@ -149,16 +150,7 @@ S3MultiUpload.prototype.validateFile = function() {
                 }
             }
 
-            if ( data.file_analysis.duration_hms ) {
-                // Set the Betube video submission field
-                jQuery( 'body.wp-theme-betube [name=post_time]' ).val( data.file_analysis.duration_hms );
-            }
-
             if ( data.file_analysis.height ) {
-
-                // Set the Betube video submission field
-                jQuery( 'body.wp-theme-betube [name=post_quality]' ).val( data.file_analysis.height + 'p' );
-
                 if ( self.vertical_only && self.vertical_only.value && data.file_analysis.width > data.file_analysis.height ) {
                     self.onValidationError( self.vertical_only.msg );
                     return;
@@ -169,15 +161,7 @@ S3MultiUpload.prototype.validateFile = function() {
         if (data.error) {
             self.onValidationError(data.error);
         } else {
-
-            // Store the nonces from validation response
-            self.create_multiupload_nonce = data.create_multiupload_nonce;
-            self.multiupload_send_part_nonce = data.multiupload_send_part_nonce;
-            self.multiupload_abort_nonce = data.multiupload_abort_nonce;
-            self.multiupload_complete_nonce = data.multiupload_complete_nonce;
-            
             self.onValidationSuccess(data);
-            self.createMultipartUpload();
         }
     }).fail( function(jqXHR, textStatus, errorThrown) {
         self.validationXHR = null;
@@ -312,10 +296,45 @@ S3MultiUpload.prototype.createMultipartUpload = function() {
 };
 
 /**
- * Call this function to start uploading to server
+ * Store the nonces from validation response
+ *
+ * @param {object} data Response of the validate_file_upload request
  */
-S3MultiUpload.prototype.start = function() {
-    this.validateFile();
+S3MultiUpload.prototype.applyValidationData = function(data) {
+    this.create_multiupload_nonce = data.create_multiupload_nonce;
+    this.multiupload_send_part_nonce = data.multiupload_send_part_nonce;
+    this.multiupload_abort_nonce = data.multiupload_abort_nonce;
+    this.multiupload_complete_nonce = data.multiupload_complete_nonce;
+};
+
+/**
+ * Set the Betube video submission fields once the file upload starts
+ *
+ * @param {object} data Response of the validate_file_upload request
+ */
+S3MultiUpload.prototype.fillFormFields = function(data) {
+    if ( ! data.file_analysis ) {
+        return;
+    }
+
+    if ( data.file_analysis.duration_hms ) {
+        jQuery( 'body.wp-theme-betube [name=post_time]' ).val( data.file_analysis.duration_hms );
+    }
+
+    if ( data.file_analysis.height ) {
+        jQuery( 'body.wp-theme-betube [name=post_quality]' ).val( data.file_analysis.height + 'p' );
+    }
+};
+
+/**
+ * Call this function to start uploading to server
+ *
+ * @param {object} validationData onValidationSuccess() data of the validate() call
+ */
+S3MultiUpload.prototype.start = function(validationData) {
+    this.applyValidationData(validationData);
+    this.fillFormFields(validationData);
+    this.createMultipartUpload();
 };
 
 /** private */

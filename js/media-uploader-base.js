@@ -24,6 +24,8 @@ function fv_flowplayer_init_media_uploader( options ) {
     jobs = [],
     activeUploadJob = null,
     activeJobCount = 0,
+    validationsInFlight = 0,
+    max_concurrent_validations = parseInt( options.max_concurrent_validations, 10 ) || 2,
     currentJob = null,
     nextJobId = 1,
     isMultiple = typeof options.multiple === 'boolean'
@@ -124,6 +126,7 @@ function fv_flowplayer_init_media_uploader( options ) {
       activeCount: 0,
       completedCount: 0,
       errorCount: 0,
+      skippedCount: 0,
       transferredCount: 0
     };
 
@@ -146,6 +149,11 @@ function fv_flowplayer_init_media_uploader( options ) {
       if ( status === 'error' || status === 'completed' || status === 'processing' ) {
         stats.transferredCount++;
       }
+
+      // Failed before its transfer started, like on the file check
+      if ( status === 'error' && ! jobs[ i ]._transferStarted ) {
+        stats.skippedCount++;
+      }
     }
 
     return stats;
@@ -161,6 +169,9 @@ function fv_flowplayer_init_media_uploader( options ) {
     }
     if ( job.status === 'validating' ) {
       return 'Checking file...';
+    }
+    if ( job.status === 'ready' ) {
+      return 'File checked, waiting to upload';
     }
     if ( job.status === 'preparing' ) {
       return 'Preparing upload...';
@@ -196,8 +207,13 @@ function fv_flowplayer_init_media_uploader( options ) {
 
     if ( stats.activeCount > 0 ) {
       if ( isBatch ) {
-        var currentNumber = Math.min( stats.transferredCount + 1, stats.totalCount );
-        titleText = baseTitle + ' (' + currentNumber + ' of ' + stats.totalCount + ')';
+        // Files which failed the check before uploading are not counted
+        var uploadCount = stats.totalCount - stats.skippedCount;
+        var currentNumber = Math.min( stats.transferredCount - stats.skippedCount + 1, uploadCount );
+        titleText = baseTitle + ' (' + currentNumber + ' of ' + uploadCount + ')';
+      }
+      if ( stats.errorCount > 0 ) {
+        titleText += ', ' + stats.errorCount + ' failed';
       }
     } else if ( stats.errorCount > 0 ) {
       if ( stats.completedCount > 0 ) {
@@ -452,8 +468,11 @@ function fv_flowplayer_init_media_uploader( options ) {
       error: null,
       errorHtml: null,
       validator: null,
+      validation: null,
       transport: null,
       _countedActive: false,
+      _validating: false,
+      _transferStarted: false,
       isFinished: function() {
         return job.status === 'completed' || job.status === 'error' || job.status === 'cancelled';
       },
@@ -479,6 +498,7 @@ function fv_flowplayer_init_media_uploader( options ) {
           job.validator.cancel();
         }
         job.validator = null;
+        releaseValidationSlot( job );
 
         if ( job.transport && typeof job.transport.cancel === 'function' ) {
           job.transport.cancel();
@@ -526,10 +546,11 @@ function fv_flowplayer_init_media_uploader( options ) {
     job.error = isHtml ? '' : ( message || 'Upload failed.' );
     job.errorHtml = isHtml ? ( message || 'Upload failed.' ) : null;
     markJobInactive( job );
+    releaseValidationSlot( job );
     if ( activeUploadJob === job ) {
       activeUploadJob = null;
-      processNextJob();
     }
+    processValidationQueue();
     syncJobUi( job, 'error' );
   }
 
@@ -545,11 +566,11 @@ function fv_flowplayer_init_media_uploader( options ) {
       activeUploadJob = null;
     }
 
-    upload_error_callback( job );
-
-    if ( wasActiveUpload ) {
-      processNextJob();
+    if ( job._transferStarted ) {
+      upload_error_callback( job );
     }
+
+    processValidationQueue();
     syncJobUi( job, 'cancelled' );
   }
 
@@ -566,12 +587,72 @@ function fv_flowplayer_init_media_uploader( options ) {
 
     for ( var i = 0; i < activeJobs.length; i++ ) {
       activeJobs[ i ].cancel();
-      upload_error_callback( activeJobs[ i ] );
+      if ( activeJobs[ i ]._transferStarted ) {
+        upload_error_callback( activeJobs[ i ] );
+      }
     }
     jobs = [];
     currentJob = null;
     recreate_file_input( file_select_input_name, file_select_input_class );
     setOverlayOpen( false );
+  }
+
+  function releaseValidationSlot( job ) {
+    if ( job._validating ) {
+      job._validating = false;
+      validationsInFlight = Math.max( 0, validationsInFlight - 1 );
+    }
+  }
+
+  /**
+   * Check the queued files ahead of the upload, so that the user learns about
+   * a broken file right away and not once the files before it are uploaded.
+   */
+  function processValidationQueue() {
+    for ( var i = 0; i < jobs.length && validationsInFlight < max_concurrent_validations; i++ ) {
+      if ( jobs[ i ].status === 'queued' ) {
+        validateJob( jobs[ i ] );
+      }
+    }
+
+    processNextJob();
+  }
+
+  function validateJob( job ) {
+    if ( ! validate_file ) {
+      job.status = 'ready';
+      return;
+    }
+
+    job.status = 'validating';
+    job._validating = true;
+    validationsInFlight++;
+
+    renderOverlay();
+
+    job.validator = validate_file( job, {
+      onSuccess: function( result ) {
+        if ( job.isFinished() ) {
+          return;
+        }
+
+        releaseValidationSlot( job );
+        job.validator = null;
+        job.validation = result || null;
+        job.status = 'ready';
+
+        processValidationQueue();
+        renderOverlay();
+      },
+      onError: function( message ) {
+        if ( job.isFinished() ) {
+          return;
+        }
+
+        job.validator = null;
+        failJob( job, message, false );
+      }
+    } ) || null;
   }
 
   function processNextJob() {
@@ -580,7 +661,7 @@ function fv_flowplayer_init_media_uploader( options ) {
     }
 
     for ( var i = 0; i < jobs.length; i++ ) {
-      if ( jobs[ i ].status === 'queued' ) {
+      if ( jobs[ i ].status === 'ready' ) {
         runJob( jobs[ i ] );
         return;
       }
@@ -590,6 +671,7 @@ function fv_flowplayer_init_media_uploader( options ) {
   function runJob( job ) {
     activeUploadJob = job;
     currentJob = job;
+    job._transferStarted = true;
     markJobActive( job );
 
     syncJobUi( job, 'start' );
@@ -689,59 +771,41 @@ function fv_flowplayer_init_media_uploader( options ) {
       }
     }
 
-    function startTransport() {
-      if ( job.isFinished() ) {
-        return;
-      }
+    job.status = 'preparing';
+    renderOverlay();
 
-      job.status = 'preparing';
-      renderOverlay();
+    upload_start_callback( job );
 
-      upload_start_callback( job );
-
-      if ( ! create_transport ) {
-        handleError( 'Upload failed: no upload transport configured.' );
-        return;
-      }
-
-      job.transport = create_transport( job, {
-        onPrepareCompleted: function() {
-          if ( job.isFinished() ) {
-            return;
-          }
-          job.status = 'uploading';
-          syncJobUi( job, 'uploading' );
-        },
-        onProgress: function( uploadedSize, totalSize, speed ) {
-          if ( job.isFinished() ) {
-            return;
-          }
-          job.loaded = uploadedSize;
-          job.total = totalSize;
-          if ( typeof speed === 'number' ) {
-            job.speed = speed;
-          }
-          updateOverlayJobProgress( job );
-        },
-        onComplete: handleComplete,
-        onError: handleError,
-        onValidationError: handleError
-      } );
-
-      if ( job.transport && typeof job.transport.start === 'function' ) {
-        job.transport.start();
-      }
+    if ( ! create_transport ) {
+      handleError( 'Upload failed: no upload transport configured.' );
+      return;
     }
 
-    if ( validate_file ) {
-      job.status = 'validating';
-      renderOverlay();
-      job.validator = validate_file( job, {
-        onSuccess: startTransport,
-        onError: handleError
-      } ) || null;
-    } else {
-      startTransport();
+    job.transport = create_transport( job, {
+      onPrepareCompleted: function() {
+        if ( job.isFinished() ) {
+          return;
+        }
+        job.status = 'uploading';
+        syncJobUi( job, 'uploading' );
+      },
+      onProgress: function( uploadedSize, totalSize, speed ) {
+        if ( job.isFinished() ) {
+          return;
+        }
+        job.loaded = uploadedSize;
+        job.total = totalSize;
+        if ( typeof speed === 'number' ) {
+          job.speed = speed;
+        }
+        updateOverlayJobProgress( job );
+      },
+      onComplete: handleComplete,
+      onError: handleError
+    } );
+
+    if ( job.transport && typeof job.transport.start === 'function' ) {
+      job.transport.start();
     }
   }
 
@@ -793,6 +857,11 @@ function fv_flowplayer_init_media_uploader( options ) {
         job.error = preflightError;
       } else {
         markJobActive( job );
+
+        // The file check runs before the upload starts, so block another upload from now on
+        if ( ! isMultiple ) {
+          currentJob = job;
+        }
       }
 
       jobs.push( job );
@@ -805,7 +874,7 @@ function fv_flowplayer_init_media_uploader( options ) {
 
     renderOverlay();
 
-    processNextJob();
+    processValidationQueue();
 
     return singleCall ? createdJobs[ 0 ] : createdJobs;
   }

@@ -96,13 +96,60 @@ function fv_flowplayer_init_s3_uploader( options ) {
     };
   }
 
-  function createS3Transport( job, callbacks ) {
+  function getS3Options( job ) {
     var s3Options = $.extend( {}, options );
     if ( job.context && typeof job.context.folder === 'string' && job.context.folder ) {
       s3Options.folder = job.context.folder;
     }
 
-    var s3upload = new S3MultiUpload( job.file, s3Options );
+    return s3Options;
+  }
+
+  /**
+   * Check the video in browser first, then upload its first 5MB for the server-side check.
+   * The server response is passed to createS3Transport() as job.validation.
+   */
+  function validateFile( job, callbacks ) {
+    var cancelled = false;
+    var s3upload = null;
+
+    var metadataCheck = validateVideoMetadata( job, {
+      onError: callbacks.onError,
+      onSuccess: function() {
+        if ( cancelled ) {
+          return;
+        }
+
+        s3upload = new S3MultiUpload( job.file, getS3Options( job ) );
+
+        s3upload.onValidationSuccess = function( data ) {
+          callbacks.onSuccess( data );
+        };
+
+        s3upload.onValidationError = function( error ) {
+          callbacks.onError( error );
+        };
+
+        s3upload.validateFile();
+      }
+    } );
+
+    return {
+      cancel: function() {
+        if ( cancelled ) {
+          return;
+        }
+        cancelled = true;
+        metadataCheck.cancel();
+        if ( s3upload ) {
+          s3upload.cancel();
+        }
+      }
+    };
+  }
+
+  function createS3Transport( job, callbacks ) {
+    var s3upload = new S3MultiUpload( job.file, getS3Options( job ) );
 
     s3upload.onServerError = function( command, jqXHR, textStatus, errorThrown ) {
       console.log( command, jqXHR, textStatus, errorThrown );
@@ -126,13 +173,9 @@ function fv_flowplayer_init_s3_uploader( options ) {
       callbacks.onComplete( data );
     };
 
-    s3upload.onValidationError = function( error ) {
-      callbacks.onValidationError( error );
-    };
-
     return {
       start: function() {
-        s3upload.start();
+        s3upload.start( job.validation );
       },
       cancel: function() {
         s3upload.cancel();
@@ -144,7 +187,7 @@ function fv_flowplayer_init_s3_uploader( options ) {
     debug_prefix: 'FV Player S3 Uploader',
     class_prefix: 'fv-player-s3-upload',
     preflight_check: preflightCheck,
-    validate_file: validateVideoMetadata,
+    validate_file: validateFile,
     create_transport: createS3Transport
   } ) );
 }
