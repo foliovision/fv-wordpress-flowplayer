@@ -3,7 +3,7 @@
 /**
  * Shared Media Uploader base for FV Player (S3/Coconut, Bunny Stream, etc.).
  *
- * Separates UI mounting, upload job lifecycle, validation, and transport so
+ * Separates UI mounting, upload queue & job lifecycle, validation, and transport so
  * each storage or encoder integration only needs to supply its transport adapter.
  */
 function fv_flowplayer_init_media_uploader( options ) {
@@ -18,16 +18,17 @@ function fv_flowplayer_init_media_uploader( options ) {
     $overlayCard = $(),
     $overlayTitle = $(),
     $overlayFolder = $(),
-    $overlayItem = $(),
-    $overlayItemName = $(),
-    $overlayItemSize = $(),
-    $overlayProgress = $(),
-    $overlayStatus = $(),
+    $overlayItems = $(),
     $overlayCancel = $(),
     $overlayClose = $(),
+    jobs = [],
+    activeUploadJob = null,
     activeJobCount = 0,
     currentJob = null,
     nextJobId = 1,
+    isMultiple = typeof options.multiple === 'boolean'
+      ? options.multiple
+      : ! options.wizard_callback,
     debug_prefix = options.debug_prefix || 'FV Player Media Uploader',
     class_prefix = options.class_prefix || '',
     accept_types = typeof options.accept === 'string'
@@ -71,7 +72,7 @@ function fv_flowplayer_init_media_uploader( options ) {
     return Math.max( fileSizeInBytes, 0.1 ).toFixed( 1 ) + byteUnits[ i ];
   }
 
-  function formatOverlayTitle() {
+  function formatOverlayBaseTitle() {
     if ( options.upload_button_text ) {
       return String( options.upload_button_text ).replace( /^Upload\b/i, 'Uploading' );
     }
@@ -83,6 +84,15 @@ function fv_flowplayer_init_media_uploader( options ) {
       return '';
     }
     return String( folder ).replace( /^Home\//, '' ).replace( /\/+$/, '' );
+  }
+
+  function hasAnyActiveJobs() {
+    for ( var i = 0; i < jobs.length; i++ ) {
+      if ( ! jobs[ i ].isFinished() ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function setOverlayOpen( open ) {
@@ -100,6 +110,7 @@ function fv_flowplayer_init_media_uploader( options ) {
       $overlay.addClass( 'is-open' );
     } else {
       $overlay.removeClass( 'is-open' );
+      $overlayCard.removeClass( 'is-dragover' );
       $host.children( '[data-fv-upload-inert]' ).each( function() {
         this.inert = false;
         this.removeAttribute( 'data-fv-upload-inert' );
@@ -107,50 +118,221 @@ function fv_flowplayer_init_media_uploader( options ) {
     }
   }
 
-  function openOverlayForJob( job ) {
+  function computeBatchStats() {
+    var stats = {
+      totalCount: 0,
+      activeCount: 0,
+      completedCount: 0,
+      errorCount: 0,
+      transferredCount: 0
+    };
+
+    for ( var i = 0; i < jobs.length; i++ ) {
+      var status = jobs[ i ].status;
+      if ( status === 'cancelled' ) {
+        continue;
+      }
+
+      stats.totalCount++;
+      if ( status === 'error' ) {
+        stats.errorCount++;
+      } else if ( status === 'completed' ) {
+        stats.completedCount++;
+      } else {
+        stats.activeCount++;
+      }
+
+      // Done with the file transfer, even if it failed or is still being processed
+      if ( status === 'error' || status === 'completed' || status === 'processing' ) {
+        stats.transferredCount++;
+      }
+    }
+
+    return stats;
+  }
+
+  function getJobPercent( job ) {
+    return job.total > 0 ? Math.min( 100, parseInt( job.loaded / job.total * 100, 10 ) ) : 0;
+  }
+
+  function getJobStatusText( job ) {
+    if ( job.status === 'queued' ) {
+      return 'Queued';
+    }
+    if ( job.status === 'validating' ) {
+      return 'Checking file...';
+    }
+    if ( job.status === 'preparing' ) {
+      return 'Preparing upload...';
+    }
+    if ( job.status === 'uploading' ) {
+      var text = 'Uploading... ' + getJobPercent( job ) + '% · '
+        + getReadableFileSizeString( job.loaded ) + ' / ' + getReadableFileSizeString( job.total );
+      if ( typeof job.speed === 'number' && ! isNaN( job.speed ) && job.speed > 0 ) {
+        text += ' (' + getReadableFileSizeString( job.speed ) + '/s)';
+      }
+      return text;
+    }
+    if ( job.status === 'processing' ) {
+      return job.statusMessage || upload_success_message;
+    }
+    if ( job.status === 'completed' ) {
+      return job.statusMessage || 'Uploaded';
+    }
+    if ( job.status === 'cancelled' ) {
+      return 'Cancelled';
+    }
+    if ( job.status === 'error' ) {
+      return job.error || 'Upload failed.';
+    }
+
+    return job.statusMessage || '';
+  }
+
+  function updateOverlayHeader( stats ) {
+    var baseTitle = formatOverlayBaseTitle();
+    var isBatch = jobs.length > 1;
+    var titleText = baseTitle;
+
+    if ( stats.activeCount > 0 ) {
+      if ( isBatch ) {
+        var currentNumber = Math.min( stats.transferredCount + 1, stats.totalCount );
+        titleText = baseTitle + ' (' + currentNumber + ' of ' + stats.totalCount + ')';
+      }
+    } else if ( stats.errorCount > 0 ) {
+      if ( stats.completedCount > 0 ) {
+        titleText = stats.completedCount + ' of ' + stats.totalCount + ' uploaded, ' + stats.errorCount + ' failed';
+      } else {
+        titleText = stats.errorCount === 1 ? 'Upload failed' : stats.errorCount + ' uploads failed';
+      }
+    }
+
+    $overlayTitle.text( titleText );
+
+    var firstFolder = jobs.length && jobs[ 0 ].context ? formatFolderBadge( jobs[ 0 ].context.folder ) : '';
+    if ( firstFolder ) {
+      $overlayFolder.text( firstFolder ).attr( 'title', firstFolder ).show();
+    } else {
+      $overlayFolder.text( '' ).removeAttr( 'title' ).hide();
+    }
+  }
+
+  function renderOverlayItem( job, showItemCancel ) {
     var fileName = job.file && job.file.name ? job.file.name : 'File';
     var fileSize = job.file && typeof job.file.size === 'number'
       ? getReadableFileSizeString( job.file.size )
       : '';
-    var folderBadge = formatFolderBadge( job.context && job.context.folder );
 
-    $overlayCard.removeClass( 'is-error' );
-    $overlayItem.removeClass( 'is-error' );
-    $overlayTitle.text( formatOverlayTitle() );
+    var $item = $( '<div class="fv-player-upload-overlay-item"></div>' )
+      .attr( 'data-job-id', job.id )
+      .addClass( 'is-' + job.status );
 
-    if ( folderBadge ) {
-      $overlayFolder.text( folderBadge ).attr( 'title', folderBadge ).show();
-    } else {
-      $overlayFolder.text( '' ).removeAttr( 'title' ).hide();
+    var $row = $( '<div class="fv-player-upload-overlay-item-row"></div>' );
+    var $name = $( '<span class="fv-player-upload-overlay-item-name"></span>' )
+      .text( fileName )
+      .attr( 'title', fileName );
+    var $meta = $( '<div class="fv-player-upload-overlay-item-meta"></div>' );
+    var $size = $( '<span class="fv-player-upload-overlay-item-size"></span>' ).text( fileSize );
+    $meta.append( $size );
+
+    if ( showItemCancel && ! job.isFinished() && job.status !== 'processing' ) {
+      var $itemCancel = $( '<button type="button" class="fv-player-upload-overlay-item-cancel"></button>' )
+        .attr( 'aria-label', 'Cancel upload for ' + fileName )
+        .attr( 'title', 'Cancel' )
+        .html( '&times;' )
+        .on( 'click', function() {
+          cancelJob( job );
+        } );
+      $meta.append( $itemCancel );
     }
 
-    $overlayItemName.text( fileName ).attr( 'title', fileName );
-    $overlayItemSize.text( fileSize );
-    $overlayProgress
-      .attr( 'aria-label', 'Upload progress for ' + fileName )
-      .removeAttr( 'value' )
-      .show();
-    $overlayStatus.text( 'Preparing upload...' );
-    $overlayCancel.show();
-    $overlayClose.hide();
+    $row.append( $name, $meta );
+    $item.append( $row );
 
-    setOverlayOpen( true );
-    $overlayCancel.trigger( 'focus' );
+    if ( job.status === 'validating' || job.status === 'preparing' || job.status === 'uploading' || job.status === 'processing' ) {
+      var $progress = $( '<progress class="fv-player-upload-progress-native fv-player-upload-overlay-progress" max="100"></progress>' )
+        .attr( 'aria-label', 'Upload progress for ' + fileName );
+
+      if ( job.status === 'uploading' ) {
+        $progress.attr( 'value', getJobPercent( job ) );
+      }
+
+      $item.append( $progress );
+    }
+
+    var $status = $( '<div class="fv-player-upload-overlay-status" role="status" aria-live="polite"></div>' );
+    if ( job.status === 'error' && job.errorHtml ) {
+      $status.html( job.errorHtml );
+    } else if ( job.statusHtml ) {
+      $status.html( job.statusHtml );
+    } else {
+      $status.text( getJobStatusText( job ) );
+    }
+    $item.append( $status );
+
+    return $item;
   }
 
-  function showOverlayError( message ) {
-    $overlayCard.addClass( 'is-error' );
-    $overlayItem.addClass( 'is-error' );
-    $overlayProgress.hide();
-
-    if ( typeof message !== 'undefined' ) {
-      $overlayStatus.text( message );
+  function renderOverlay() {
+    if ( ! jobs.length ) {
+      setOverlayOpen( false );
+      return;
     }
 
-    $overlayCancel.hide();
-    $overlayClose.show();
-    setOverlayOpen( true );
-    $overlayClose.trigger( 'focus' );
+    var stats = computeBatchStats();
+    var isBatch = jobs.length > 1;
+    var hasErrors = stats.errorCount > 0;
+    var wasOpen = $overlay.hasClass( 'is-open' );
+
+    $overlayCard.toggleClass( 'is-error', stats.activeCount === 0 && hasErrors );
+
+    updateOverlayHeader( stats );
+
+    $overlayItems.empty();
+    for ( var i = 0; i < jobs.length; i++ ) {
+      $overlayItems.append( renderOverlayItem( jobs[ i ], isBatch ) );
+    }
+
+    if ( stats.activeCount > 0 ) {
+      var cancelLabel = isBatch ? 'Cancel All' : ( options.cancel_button_text || 'Cancel Upload' );
+      $overlayCancel.text( cancelLabel ).show();
+      $overlayClose.hide();
+      setOverlayOpen( true );
+      if ( ! wasOpen ) {
+        $overlayCancel.trigger( 'focus' );
+      }
+    } else if ( hasErrors ) {
+      $overlayCancel.hide();
+      $overlayClose.show();
+      setOverlayOpen( true );
+      $overlayClose.trigger( 'focus' );
+    } else {
+      // All jobs completed cleanly or were cancelled
+      jobs = [];
+      setOverlayOpen( false );
+    }
+  }
+
+  function updateOverlayJobProgress( job ) {
+    var $item = $overlayItems.find( '.fv-player-upload-overlay-item[data-job-id="' + job.id + '"]' );
+    if ( ! $item.length ) {
+      renderOverlay();
+      return;
+    }
+
+    $item.find( '.fv-player-upload-overlay-progress' ).attr( 'value', getJobPercent( job ) ).show();
+    $item.find( '.fv-player-upload-overlay-status' ).text( getJobStatusText( job ) );
+  }
+
+  function scrollActiveItemIntoView( job ) {
+    if ( jobs.length <= 1 ) {
+      return;
+    }
+
+    var $item = $overlayItems.find( '.fv-player-upload-overlay-item[data-job-id="' + job.id + '"]' );
+    if ( $item[ 0 ] && typeof $item[ 0 ].scrollIntoView === 'function' ) {
+      $item[ 0 ].scrollIntoView( { block: 'nearest' } );
+    }
   }
 
   function closeWarning( e ) {
@@ -190,18 +372,6 @@ function fv_flowplayer_init_media_uploader( options ) {
     }
   }
 
-  function renderProgress( uploadedSize, totalSize, speed ) {
-    var progress = totalSize > 0 ? Math.min( 100, parseInt( uploadedSize / totalSize * 100, 10 ) ) : 0;
-
-    $overlayProgress.attr( 'value', progress ).show();
-    var overlayText = 'Uploading... ' + progress + '% · '
-      + getReadableFileSizeString( uploadedSize ) + ' / ' + getReadableFileSizeString( totalSize );
-    if ( typeof speed === 'number' && ! isNaN( speed ) && speed > 0 ) {
-      overlayText += ' (' + getReadableFileSizeString( speed ) + '/s)';
-    }
-    $overlayStatus.text( overlayText );
-  }
-
   function recreate_file_input( input_name, input_class_name ) {
     var inputName = typeof input_name !== 'undefined' ? input_name : file_select_input_name;
     var inputClassName = typeof input_class_name !== 'undefined' ? input_class_name : file_select_input_class;
@@ -217,16 +387,24 @@ function fv_flowplayer_init_media_uploader( options ) {
     ] );
 
     $uploadButton.after(
-      '<input type="file" accept="' + accept_types + '" class="' + inputClasses + '" name="' + inputName + '" />'
+      '<input type="file"' + ( isMultiple ? ' multiple' : '' ) + ' accept="' + accept_types + '" class="' + inputClasses + '" name="' + inputName + '" />'
     );
 
     $uploadInput = $uploadDiv.find( inputClassName ? '.' + inputClassName : 'input[type="file"]' );
     $uploadInput.on( 'change', function() {
-      var selectedFile = $uploadInput[ 0 ] && $uploadInput[ 0 ].files ? $uploadInput[ 0 ].files[ 0 ] : undefined;
+      var fileList = $uploadInput[ 0 ] && $uploadInput[ 0 ].files ? $uploadInput[ 0 ].files : null;
+      if ( ! fileList || ! fileList.length ) {
+        return;
+      }
+
       if ( wizard_callback ) {
-        wizard_callback( selectedFile );
+        wizard_callback( fileList[ 0 ] );
+      } else if ( isMultiple ) {
+        var selectedFiles = Array.prototype.slice.call( fileList );
+        recreate_file_input( file_select_input_name, file_select_input_class );
+        upload( selectedFiles );
       } else {
-        upload( selectedFile );
+        upload( fileList[ 0 ] );
       }
     } );
   }
@@ -266,15 +444,29 @@ function fv_flowplayer_init_media_uploader( options ) {
       file: file,
       context: context,
       status: 'queued',
+      statusMessage: '',
+      statusHtml: null,
       loaded: 0,
       total: file.size || 0,
       speed: null,
       error: null,
+      errorHtml: null,
       validator: null,
       transport: null,
       _countedActive: false,
       isFinished: function() {
         return job.status === 'completed' || job.status === 'error' || job.status === 'cancelled';
+      },
+      setStatus: function( message ) {
+        job.statusMessage = message || '';
+        job.statusHtml = null;
+        syncJobUi( job, 'status' );
+      },
+      fail: function( message ) {
+        failJob( job, message, false );
+      },
+      failHtml: function( html ) {
+        failJob( job, html, true );
       },
       cancel: function() {
         if ( job.isFinished() ) {
@@ -309,21 +501,112 @@ function fv_flowplayer_init_media_uploader( options ) {
     }
   }
 
+  function syncJobUi( job, event ) {
+    if ( event === 'status' && job.status === 'completed' ) {
+      return;
+    }
+
+    if ( event === 'error' || event === 'cancelled' || event === 'finished' ) {
+      finishSingleJobUi( job );
+    }
+
+    renderOverlay();
+
+    if ( event === 'start' ) {
+      scrollActiveItemIntoView( job );
+    }
+  }
+
+  function failJob( job, message, isHtml ) {
+    if ( job.isFinished() ) {
+      return;
+    }
+
+    job.status = 'error';
+    job.error = isHtml ? '' : ( message || 'Upload failed.' );
+    job.errorHtml = isHtml ? ( message || 'Upload failed.' ) : null;
+    markJobInactive( job );
+    if ( activeUploadJob === job ) {
+      activeUploadJob = null;
+      processNextJob();
+    }
+    syncJobUi( job, 'error' );
+  }
+
+  function cancelJob( job ) {
+    if ( ! job || job.isFinished() ) {
+      return;
+    }
+
+    var wasActiveUpload = ( activeUploadJob === job );
+    job.cancel();
+
+    if ( wasActiveUpload ) {
+      activeUploadJob = null;
+    }
+
+    upload_error_callback( job );
+
+    if ( wasActiveUpload ) {
+      processNextJob();
+    }
+    syncJobUi( job, 'cancelled' );
+  }
+
+  function cancelAllUploads() {
+    var activeJobs = jobs.filter( function( job ) {
+      return ! job.isFinished();
+    } );
+
+    if ( ! activeJobs.length ) {
+      return;
+    }
+
+    activeUploadJob = null;
+
+    for ( var i = 0; i < activeJobs.length; i++ ) {
+      activeJobs[ i ].cancel();
+      upload_error_callback( activeJobs[ i ] );
+    }
+    jobs = [];
+    currentJob = null;
+    recreate_file_input( file_select_input_name, file_select_input_class );
+    setOverlayOpen( false );
+  }
+
+  function processNextJob() {
+    if ( activeUploadJob ) {
+      return;
+    }
+
+    for ( var i = 0; i < jobs.length; i++ ) {
+      if ( jobs[ i ].status === 'queued' ) {
+        runJob( jobs[ i ] );
+        return;
+      }
+    }
+  }
+
   function runJob( job ) {
+    activeUploadJob = job;
     currentJob = job;
     markJobActive( job );
-    openOverlayForJob( job );
+
+    syncJobUi( job, 'start' );
+
+    function releaseUploadSlot() {
+      if ( activeUploadJob === job ) {
+        activeUploadJob = null;
+      }
+      processNextJob();
+    }
 
     function handleError( message ) {
       if ( job.isFinished() ) {
         return;
       }
 
-      job.status = 'error';
-      job.error = message || 'Upload failed.';
-      markJobInactive( job );
-      finishSingleJobUi( job );
-      showOverlayError( job.error );
+      failJob( job, message, false );
       upload_error_callback( job );
     }
 
@@ -333,8 +616,13 @@ function fv_flowplayer_init_media_uploader( options ) {
       }
 
       job.status = 'processing';
-      $overlayProgress.removeAttr( 'value' ).show();
-      $overlayStatus.text( upload_success_message );
+      job.loaded = job.total;
+      job.speed = 0;
+
+      // Transfer finished; start the next queued upload while post-upload processing runs
+      releaseUploadSlot();
+
+      syncJobUi( job, 'processing' );
 
       var postProcessError = false;
 
@@ -350,20 +638,18 @@ function fv_flowplayer_init_media_uploader( options ) {
         }
 
         if ( postProcessError ) {
-          job.status = 'error';
-          job.error = postProcessError;
-          markJobInactive( job );
-          finishSingleJobUi( job );
-
           // Keep the message if the success callback already set one using update_progress_bar_text()
-          showOverlayError( $overlayStatus.text() === upload_success_message ? postProcessError : undefined );
+          if ( job.statusHtml ) {
+            failJob( job, job.statusHtml, true );
+          } else {
+            failJob( job, postProcessError, false );
+          }
           return;
         }
 
         job.status = 'completed';
         markJobInactive( job );
-        finishSingleJobUi( job );
-        setOverlayOpen( false );
+        syncJobUi( job, 'finished' );
       }
 
       var callbackResult;
@@ -409,8 +695,7 @@ function fv_flowplayer_init_media_uploader( options ) {
       }
 
       job.status = 'preparing';
-      $overlayProgress.removeAttr( 'value' ).show();
-      $overlayStatus.text( 'Preparing upload...' );
+      renderOverlay();
 
       upload_start_callback( job );
 
@@ -425,8 +710,7 @@ function fv_flowplayer_init_media_uploader( options ) {
             return;
           }
           job.status = 'uploading';
-          $overlayProgress.attr( 'value', 0 ).show();
-          $overlayStatus.text( 'Uploading...' );
+          syncJobUi( job, 'uploading' );
         },
         onProgress: function( uploadedSize, totalSize, speed ) {
           if ( job.isFinished() ) {
@@ -437,7 +721,7 @@ function fv_flowplayer_init_media_uploader( options ) {
           if ( typeof speed === 'number' ) {
             job.speed = speed;
           }
-          renderProgress( uploadedSize, totalSize, speed );
+          updateOverlayJobProgress( job );
         },
         onComplete: handleComplete,
         onError: handleError,
@@ -451,7 +735,7 @@ function fv_flowplayer_init_media_uploader( options ) {
 
     if ( validate_file ) {
       job.status = 'validating';
-      $overlayStatus.text( 'Checking file...' );
+      renderOverlay();
       job.validator = validate_file( job, {
         onSuccess: startTransport,
         onError: handleError
@@ -461,22 +745,69 @@ function fv_flowplayer_init_media_uploader( options ) {
     }
   }
 
-  function upload( file ) {
-    if ( ! file || typeof file === 'undefined' ) {
+  function upload( filesInput ) {
+    if ( ! filesInput ) {
       return null;
     }
 
-    if ( currentJob && ! currentJob.isFinished() ) {
+    // A single File, or a FileList/array of them
+    var singleCall = typeof filesInput.length !== 'number';
+    var files = singleCall ? [ filesInput ] : Array.prototype.slice.call( filesInput );
+    if ( ! files.length ) {
       return null;
     }
 
-    if ( preflight_check && preflight_check( file ) === false ) {
-      return null;
+    if ( ! isMultiple ) {
+      if ( currentJob && ! currentJob.isFinished() ) {
+        return null;
+      }
+      files = [ files[ 0 ] ];
     }
 
-    var job = createJob( file, captureDefaultContext( file ) );
-    runJob( job );
-    return job;
+    // Starting a new batch after previous uploads finished: clear old finished items
+    if ( jobs.length && ! hasAnyActiveJobs() ) {
+      jobs = [];
+    }
+
+    var createdJobs = [];
+    for ( var i = 0; i < files.length; i++ ) {
+      var file = files[ i ];
+      var preflightResult = preflight_check ? preflight_check( file ) : true;
+      if ( preflightResult === false ) {
+        break;
+      }
+
+      var preflightError = ( preflightResult && typeof preflightResult === 'object' && preflightResult.error )
+        ? preflightResult.error
+        : ( typeof preflightResult === 'string' && preflightResult.length ? preflightResult : '' );
+
+      // No overlay (front-end) to show the error row in
+      if ( preflightError && ! $overlay.length ) {
+        alert( preflightError );
+        break;
+      }
+
+      var job = createJob( file, captureDefaultContext( file ) );
+      if ( preflightError ) {
+        job.status = 'error';
+        job.error = preflightError;
+      } else {
+        markJobActive( job );
+      }
+
+      jobs.push( job );
+      createdJobs.push( job );
+    }
+
+    if ( ! createdJobs.length ) {
+      return singleCall ? null : [];
+    }
+
+    renderOverlay();
+
+    processNextJob();
+
+    return singleCall ? createdJobs[ 0 ] : createdJobs;
   }
 
   function resolveModalFrame( frame ) {
@@ -524,31 +855,15 @@ function fv_flowplayer_init_media_uploader( options ) {
       $overlayCard = $targetOverlay.find( '.fv-player-upload-overlay-card' );
       $overlayTitle = $targetOverlay.find( '.fv-player-upload-overlay-title' );
       $overlayFolder = $targetOverlay.find( '.fv-player-upload-overlay-folder' );
-      $overlayItem = $targetOverlay.find( '.fv-player-upload-overlay-item' );
-      $overlayItemName = $targetOverlay.find( '.fv-player-upload-overlay-item-name' );
-      $overlayItemSize = $targetOverlay.find( '.fv-player-upload-overlay-item-size' );
-      $overlayProgress = $targetOverlay.find( '.fv-player-upload-overlay-progress' );
-      $overlayStatus = $targetOverlay.find( '.fv-player-upload-overlay-status' );
+      $overlayItems = $targetOverlay.find( '.fv-player-upload-overlay-items' );
       $overlayCancel = $targetOverlay.find( '.fv-player-upload-overlay-cancel' );
       $overlayClose = $targetOverlay.find( '.fv-player-upload-overlay-close' );
     }
   }
 
-  function cancelCurrentUpload() {
-    var job = currentJob;
-    if ( ! job || job.isFinished() ) {
-      return;
-    }
-
-    job.cancel();
-    finishSingleJobUi( job );
-    setOverlayOpen( false );
-    upload_error_callback( job );
-  }
-
   function registerCancelHandler() {
     if ( window.fv_player_media_browser && typeof window.fv_player_media_browser.register_upload_cancel_handler === 'function' ) {
-      window.fv_player_media_browser.register_upload_cancel_handler( cancelCurrentUpload );
+      window.fv_player_media_browser.register_upload_cancel_handler( cancelAllUploads );
     }
   }
 
@@ -573,16 +888,7 @@ function fv_flowplayer_init_media_uploader( options ) {
       + '<h2 class="fv-player-upload-overlay-title"></h2>'
       + '<span class="fv-player-upload-overlay-folder" style="display: none"></span>'
       + '</div>'
-      + '<div class="fv-player-upload-overlay-items">'
-      + '<div class="fv-player-upload-overlay-item">'
-      + '<div class="fv-player-upload-overlay-item-row">'
-      + '<span class="fv-player-upload-overlay-item-name"></span>'
-      + '<span class="fv-player-upload-overlay-item-size"></span>'
-      + '</div>'
-      + '<progress class="fv-player-upload-progress-native fv-player-upload-overlay-progress" max="100"></progress>'
-      + '<div class="fv-player-upload-overlay-status" role="status" aria-live="polite"></div>'
-      + '</div>'
-      + '</div>'
+      + '<div class="fv-player-upload-overlay-items"></div>'
       + '<div class="fv-player-upload-overlay-actions">'
       + '<button type="button" class="button button-secondary button-large fv-player-upload-overlay-cancel">' + cancelText + '</button>'
       + '<button type="button" class="button button-primary button-large fv-player-upload-overlay-close" style="display: none">Close</button>'
@@ -595,11 +901,65 @@ function fv_flowplayer_init_media_uploader( options ) {
       $panel.attr( 'data-tab-id', options.tab_id );
     }
 
-    $panel.find( '.fv-player-upload-overlay-cancel' ).on( 'click', cancelCurrentUpload );
+    $panel.find( '.fv-player-upload-overlay-cancel' ).on( 'click', function() {
+      var activeCount = computeBatchStats().activeCount;
+      if ( activeCount > 0 ) {
+        var confirmMessage = activeCount > 1
+          ? 'Are you sure you want to cancel all ' + activeCount + ' remaining uploads?'
+          : 'Are you sure you want to cancel this upload?';
+        if ( ! window.confirm( confirmMessage ) ) {
+          return;
+        }
+      }
+      cancelAllUploads();
+    } );
 
     $panel.find( '.fv-player-upload-overlay-close' ).on( 'click', function() {
+      jobs = [];
       setOverlayOpen( false );
     } );
+
+    // Allow dropping additional files directly onto the overlay while a batch is uploading
+    if ( isMultiple ) {
+      var dragDepth = 0;
+
+      $panel.on( 'dragenter', function( e ) {
+        var dt = e.originalEvent && e.originalEvent.dataTransfer;
+        if ( ! dt || ! dt.types || Array.prototype.indexOf.call( dt.types, 'Files' ) === -1 ) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        dragDepth++;
+        $panel.find( '.fv-player-upload-overlay-card' ).addClass( 'is-dragover' );
+      } );
+
+      $panel.on( 'dragover', function( e ) {
+        e.preventDefault();
+        e.stopPropagation();
+      } );
+
+      $panel.on( 'dragleave', function( e ) {
+        e.preventDefault();
+        e.stopPropagation();
+        dragDepth = Math.max( 0, dragDepth - 1 );
+        if ( dragDepth === 0 ) {
+          $panel.find( '.fv-player-upload-overlay-card' ).removeClass( 'is-dragover' );
+        }
+      } );
+
+      $panel.on( 'drop', function( e ) {
+        e.preventDefault();
+        e.stopPropagation();
+        dragDepth = 0;
+        $panel.find( '.fv-player-upload-overlay-card' ).removeClass( 'is-dragover' );
+
+        var droppedFiles = e.originalEvent && e.originalEvent.dataTransfer && e.originalEvent.dataTransfer.files;
+        if ( droppedFiles && droppedFiles.length ) {
+          upload( droppedFiles );
+        }
+      } );
+    }
 
     $host.append( $panel );
     return $panel;
@@ -674,18 +1034,28 @@ function fv_flowplayer_init_media_uploader( options ) {
   if ( options.handle_drop && options.tab_id ) {
     $( document ).on( 'media_browser_drop_event', function( e, tab_id, files ) {
       if ( tab_id === options.tab_id && files && files.length ) {
-        upload( files[ 0 ] );
+        upload( isMultiple ? files : files[ 0 ] );
       }
     } );
   }
 
   return {
+    supports_multiple: isMultiple,
     update_progress_bar_text: function( txt ) {
-      $overlayStatus.html( txt );
+      // Legacy single-file callers (older fv-player-coconut) call update_progress_bar_text()
+      // instead of job.setStatus() / job.failHtml()
+      if ( jobs.length === 1 ) {
+        jobs[ 0 ].statusHtml = txt;
+        $overlayItems.find( '.fv-player-upload-overlay-status' ).html( txt );
+      }
     },
     // Kept so that existing add-ons calling it do not break, the overlay hides its own progress bar
     hide_progress_bar: function() {},
     upload: upload,
-    recreate_file_input: recreate_file_input
+    recreate_file_input: recreate_file_input,
+    cancel_all: cancelAllUploads,
+    get_jobs: function() {
+      return jobs.slice();
+    }
   };
 }

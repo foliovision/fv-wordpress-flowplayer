@@ -21,8 +21,7 @@ function fv_flowplayer_init_s3_uploader( options ) {
     }
 
     if ( file.size < 5242880 ) {
-      alert( 'Only files upwards 5MB can be uploaded using this uploader.' );
-      return false;
+      return { error: 'Only files upwards 5MB can be uploaded using this uploader.' };
     }
 
     return true;
