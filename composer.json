@@ -5,7 +5,7 @@
 	"type": "wordpress-plugin",
   "config": {
     "platform": {
-        "php": "8.1"
+        "php": "8.0"
     }
   },
   "require-dev": {
