@@ -184,11 +184,6 @@ jQuery( function( $ ) {
     upload_success_message: 'Upload successful',
     upload_button_class: 'fv-player-bunny_stream-browser-upload',
     upload_button_text: ( window.fv_player_bunny_stream_upload_settings && fv_player_bunny_stream_upload_settings.upload_button_text ) || 'Upload to Bunny Stream',
-    cancel_button_class: 'fv-player-bunny_stream-browser-upload-cancel',
-    upload_progress_class: 'fv-player-bunny_stream-browser-upload-progress',
-    upload_progress_bar_enclosure_class: 'fv-player-bunny_stream-progress',
-    upload_progress_bar_class: 'fv-player-bunny_stream-progress-bar',
-    upload_progress_bar_number_class: 'fv-player-bunny_stream-progress-number',
     create_transport: createBunnyStreamTransport,
     upload_success_callback: function() {
       if ( window.fv_player_media_browser && window.fv_flowplayer_browser_assets_loaders ) {

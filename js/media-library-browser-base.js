@@ -7,7 +7,7 @@ jQuery(function() {
       $current_pending_tab = false,
       current_pending_refresh = false,
       is_uploading = false,
-      active_uploads = 0;
+      cancel_upload_handlers = [];
 
     return {
       get_current_folder() {
@@ -59,24 +59,42 @@ jQuery(function() {
       },
 
       get_upload_status() {
-        return is_uploading || active_uploads > 0;
+        return is_uploading;
       },
 
       set_upload_status( uploading ) {
         return is_uploading = !! uploading;
       },
 
-      get_active_uploads_count() {
-        return active_uploads + ( is_uploading ? 1 : 0 );
+      register_upload_cancel_handler( handler ) {
+        if ( typeof handler === 'function' && cancel_upload_handlers.indexOf( handler ) === -1 ) {
+          cancel_upload_handlers.push( handler );
+        }
       },
 
-      increment_upload_count() {
-        return ++active_uploads;
+      cancel_active_uploads() {
+        cancel_upload_handlers.slice().forEach( function( handler ) {
+          try {
+            handler();
+          } catch ( e ) {
+            console.error( 'FV Player: Error cancelling active upload', e );
+          }
+        } );
+
+        is_uploading = false;
       },
 
-      decrement_upload_count() {
-        active_uploads = Math.max( 0, active_uploads - 1 );
-        return active_uploads;
+      confirm_close_during_upload() {
+        if ( ! is_uploading ) {
+          return true;
+        }
+
+        if ( window.confirm( 'Closing the Media Library will stop your video uploads. Are you sure you want to stop your video uploads?' ) ) {
+          this.cancel_active_uploads();
+          return true;
+        }
+
+        return false;
       },
 
       // TODO: fv_player_get_active_tab
@@ -781,20 +799,25 @@ function fv_flowplayer_browser_browse(data, options) {
       fv_player_media_browser.set_current_pending_refresh(false);
     }
 
-    // check if we should refresh when we have pending items and not currently uploading
-    if ( havePendingItems && !fv_player_media_browser.get_upload_status() ) {
+    // check if we should refresh when we have pending items
+    if ( havePendingItems ) {
       // update pending values
       fv_player_media_browser.set_current_pending_path( fv_player_media_browser.get_current_folder() );
       fv_player_media_browser.set_current_pending_tab( fv_player_media_browser.get_active_tab() );
       fv_player_media_browser.set_current_pending_bucket( fv_player_media_browser.get_current_bucket() );
 
-      var refresh = setTimeout( function() {
+      var refresh = function() {
+        // Do not reload the list under the upload overlay, check again later
+        if ( fv_player_media_browser.get_upload_status() ) {
+          fv_player_media_browser.set_current_pending_refresh( setTimeout( refresh, 30000 ) );
+          return;
+        }
         if( fv_player_media_browser.get_active_tab().attr('id') == fv_player_media_browser.get_current_pending_tab().attr('id') ) {
           fv_flowplayer_browser_assets_loaders[ fv_player_media_browser.get_active_tab().attr('id') ]( fv_player_media_browser.get_current_bucket() ,fv_player_media_browser.get_current_folder() );
         }
-      }, 30000 );
+      };
 
-      fv_player_media_browser.set_current_pending_refresh(refresh);
+      fv_player_media_browser.set_current_pending_refresh( setTimeout( refresh, 30000 ) );
     }
   }
 
@@ -1251,6 +1274,40 @@ var fv_flowplayer_media_browser_tabs = ( function( $ ) {
 
     frame.fv_player_media_browser_tabs = true;
 
+    function confirm_frame_close() {
+      if ( window.fv_player_media_browser && typeof window.fv_player_media_browser.confirm_close_during_upload === 'function' ) {
+        return window.fv_player_media_browser.confirm_close_during_upload();
+      }
+      return true;
+    }
+
+    function wrap_modal_close() {
+      if ( frame.modal && typeof frame.modal.close === 'function' && ! frame.modal._fv_close_wrapped ) {
+        var origModalClose = frame.modal.close;
+        frame.modal._fv_close_wrapped = true;
+        frame.modal.close = function() {
+          if ( ! confirm_frame_close() ) {
+            return this;
+          }
+          return origModalClose.apply( this, arguments );
+        };
+      }
+    }
+
+    if ( typeof frame.close === 'function' && ! frame._fv_close_wrapped ) {
+      var origFrameClose = frame.close;
+      frame._fv_close_wrapped = true;
+      frame.close = function() {
+        if ( ! confirm_frame_close() ) {
+          return this;
+        }
+        return origFrameClose.apply( this, arguments );
+      };
+    }
+
+    wrap_modal_close();
+    frame.on( 'open', wrap_modal_close );
+
     // WordPress re-creates the router when the frame state changes, add the tabs back
     frame.on( 'router:render:browse', function( routerView ) {
       Object.keys( tabs ).forEach( function( tabId ) {
@@ -1292,6 +1349,13 @@ var fv_flowplayer_media_browser_tabs = ( function( $ ) {
 
     frame.on( 'close', function() {
       clear_pending_refresh();
+
+      // Dismiss any lingering upload overlay (e.g. an error state after upload ended)
+      frame.$el.children( '.fv-player-upload-overlay.is-open' ).removeClass( 'is-open' );
+      frame.$el.children( '[data-fv-upload-inert]' ).each( function() {
+        this.inert = false;
+        this.removeAttribute( 'data-fv-upload-inert' );
+      } );
 
       var activeMode = frame.content && frame.content.mode(),
         tab = activeMode && tabs[ activeMode ];
@@ -1940,17 +2004,6 @@ jQuery( function($) {
 
     return false;
   }
-
-  function confirm_uploader_close() {
-    if( fv_player_media_browser.get_upload_status() ) {
-      if( confirm('You are currently uploading video, closing uploader will stop it. Do You want to close ?') ) {
-        jQuery('.media-modal-backdrop').click();
-      }
-    }
-  }
-
-  $( document ).on( "mousedown touchstart", ".media-modal-backdrop", confirm_uploader_close );
-  $( document ).on( "mousedown touchstart", '.media-modal-close', confirm_uploader_close );
 
   $( document ).on( "click", ".fv-player-media-browser-content .fv-view-switch-btn", function(event) {
     event.preventDefault();
