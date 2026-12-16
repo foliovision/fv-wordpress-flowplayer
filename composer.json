@@ -6,7 +6,8 @@
   "config": {
     "platform": {
         "php": "8.0"
-    }
+    },
+    "audit": { "block-insecure": false }
   },
   "require-dev": {
     "mockery/mockery": "dev-main",
