@@ -27,6 +27,8 @@ function fv_flowplayer_init_media_uploader( options ) {
     validationsInFlight = 0,
     max_concurrent_validations = parseInt( options.max_concurrent_validations, 10 ) || 2,
     max_queue_size = parseInt( options.max_queue_size, 10 ) || 20,
+    uploadLockState = '', // '', 'pending' or 'held'
+    releaseUploadLock = null,
     currentJob = null,
     nextJobId = 1,
     isMultiple = typeof options.multiple === 'boolean'
@@ -386,6 +388,69 @@ function fv_flowplayer_init_media_uploader( options ) {
       if ( window.fv_player_media_browser && typeof window.fv_player_media_browser.set_upload_status === 'function' ) {
         window.fv_player_media_browser.set_upload_status( false );
       }
+      maybeReleaseUploadLock();
+    }
+  }
+
+  /**
+   * Only one browser tab can upload at a time, we hold the lock while any upload is unfinished.
+   * The browser releases the lock if the tab is closed or crashes.
+   * navigator.locks is only available with HTTPS, without it the upload is allowed.
+   *
+   * @param {function} onAcquired Called once the lock is held
+   */
+  function acquireUploadLock( onAcquired ) {
+    if ( uploadLockState === 'held' || ! window.navigator.locks ) {
+      onAcquired();
+      return;
+    }
+
+    // Already waiting for the lock answer, which only takes a moment
+    if ( uploadLockState === 'pending' ) {
+      return;
+    }
+
+    uploadLockState = 'pending';
+
+    window.navigator.locks.request( 'fv-player-upload', { ifAvailable: true }, function( lock ) {
+      if ( ! lock ) {
+        uploadLockState = '';
+        alert( 'Videos are already being uploaded, possibly in another browser tab. Please wait until that upload finishes.' );
+        return;
+      }
+
+      uploadLockState = 'held';
+      var held = new Promise( function( resolve ) {
+        releaseUploadLock = resolve;
+      } );
+
+      onAcquired();
+
+      // Nothing was queued
+      maybeReleaseUploadLock();
+
+      return held;
+
+    } ).catch( function( e ) {
+      // The lock is not available in this context, allow the upload
+      if ( uploadLockState === 'pending' ) {
+        uploadLockState = '';
+        onAcquired();
+        return;
+      }
+
+      // Error thrown while queueing the files, the browser released the lock
+      uploadLockState = '';
+      releaseUploadLock = null;
+      console.error( debug_prefix, e );
+    } );
+  }
+
+  function maybeReleaseUploadLock() {
+    if ( uploadLockState === 'held' && activeJobCount === 0 ) {
+      uploadLockState = '';
+      releaseUploadLock();
+      releaseUploadLock = null;
     }
   }
 
@@ -810,25 +875,33 @@ function fv_flowplayer_init_media_uploader( options ) {
     }
   }
 
+  /**
+   * Queue a single File, or a FileList/array of them.
+   * Nothing is returned as the files might only be queued once the upload lock is acquired.
+   */
   function upload( filesInput ) {
     if ( ! filesInput ) {
-      return null;
+      return;
     }
 
-    // A single File, or a FileList/array of them
-    var singleCall = typeof filesInput.length !== 'number';
-    var files = singleCall ? [ filesInput ] : Array.prototype.slice.call( filesInput );
+    var files = typeof filesInput.length === 'number' ? Array.prototype.slice.call( filesInput ) : [ filesInput ];
     if ( ! files.length ) {
-      return null;
+      return;
     }
 
     if ( ! isMultiple ) {
       if ( currentJob && ! currentJob.isFinished() ) {
-        return null;
+        return;
       }
       files = [ files[ 0 ] ];
     }
 
+    acquireUploadLock( function() {
+      queueFiles( files );
+    } );
+  }
+
+  function queueFiles( files ) {
     // Starting a new batch after previous uploads finished: clear old finished items
     if ( jobs.length && ! hasAnyActiveJobs() ) {
       jobs = [];
@@ -888,12 +961,6 @@ function fv_flowplayer_init_media_uploader( options ) {
         + 'You can only queue up to ' + max_queue_size + ' uploads at once.'
       );
     }
-
-    if ( ! createdJobs.length ) {
-      return singleCall ? null : [];
-    }
-
-    return singleCall ? createdJobs[ 0 ] : createdJobs;
   }
 
   function resolveModalFrame( frame ) {
