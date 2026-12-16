@@ -18,7 +18,7 @@ flowplayer( function(api,root) {
   jQuery(api.conf.playlist).each( function(k,v) {
     if(typeof(v.click) == 'undefined' ) {
       var title = parse_title(playlist.find('h4').eq(i));
-      playlist_menu.append('<a data-index="'+k+'">'+(i+1)+'. '+title+'</a>');
+      jQuery('<a></a>').attr('data-index', k).text((i+1)+'. '+title).appendTo(playlist_menu);
       track_item[k] = title;
       item_index.push(k);
       i++;
@@ -60,8 +60,8 @@ flowplayer( function(api,root) {
     var label = fv_flowplayer_translations.playlist_item_no
     label = label.replace( /%d/, item_index.indexOf(video.index) + 1 );
     label = label.replace( /%s/, parse_title( thumb.find('h4') ) );
-    playlist_button.html(label);
-    playlist_button_name.html( (item_index.indexOf(video.index) + 1) + '. ' + track_item[video.index] );
+    playlist_button.text(label);
+    playlist_button_name.text( (item_index.indexOf(video.index) + 1) + '. ' + track_item[video.index] );
   });
   
   function parse_title(el) {

@@ -1096,6 +1096,12 @@ class FV_Player_Db {
             $video_data = $new_video_data;
             unset($new_video_data);
 
+            // Avoide stored XSS in video title. The title is rendered in HTML, so it shouldn't contain HTML.
+            if ( isset( $video_data['title'] ) && is_string( $video_data['title'] ) ) {
+              $decoded_title       = html_entity_decode( $video_data['title'], ENT_QUOTES );
+              $video_data['title'] = wp_strip_all_tags( $decoded_title );
+            }
+
             // add any video meta data that we can gather
             $video_meta = array();
 

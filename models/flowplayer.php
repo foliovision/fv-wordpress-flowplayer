@@ -1700,8 +1700,13 @@ class flowplayer extends FV_Wordpress_Flowplayer_Plugin_Private {
    * @return string Filtered string
    */
   public static function filter_possible_html( $content ) {
-    if( stripos($content, '<') !== false || stripos($content, '>') !== false ) {
-      $content = wp_kses( $content, 'post' );
+    /**
+     * Decode HTML entities before the tag check. Without this, an entity-encoded tag such as
+     * "&lt;img src=x onerror=...&gt;" contains no raw < or > and would skip wp_kses entirely.
+     */
+    $decoded = html_entity_decode( $content, ENT_QUOTES );
+    if ( stripos( $decoded, '<' ) !== false || stripos( $decoded, '>' ) !== false ) {
+      $content = wp_kses( $decoded, 'post' );
     }
     return $content;
   }
