@@ -26,6 +26,7 @@ function fv_flowplayer_init_media_uploader( options ) {
     activeJobCount = 0,
     validationsInFlight = 0,
     max_concurrent_validations = parseInt( options.max_concurrent_validations, 10 ) || 2,
+    max_queue_size = parseInt( options.max_queue_size, 10 ) || 20,
     currentJob = null,
     nextJobId = 1,
     isMultiple = typeof options.multiple === 'boolean'
@@ -834,6 +835,7 @@ function fv_flowplayer_init_media_uploader( options ) {
     }
 
     var createdJobs = [];
+    var skippedCount = 0;
     for ( var i = 0; i < files.length; i++ ) {
       var file = files[ i ];
       var preflightResult = preflight_check ? preflight_check( file ) : true;
@@ -849,6 +851,12 @@ function fv_flowplayer_init_media_uploader( options ) {
       if ( preflightError && ! $overlay.length ) {
         alert( preflightError );
         break;
+      }
+
+      // Every unfinished upload counts, including those waiting for their turn
+      if ( ! preflightError && activeJobCount >= max_queue_size ) {
+        skippedCount++;
+        continue;
       }
 
       var job = createJob( file, captureDefaultContext( file ) );
@@ -868,13 +876,22 @@ function fv_flowplayer_init_media_uploader( options ) {
       createdJobs.push( job );
     }
 
+    if ( createdJobs.length ) {
+      renderOverlay();
+
+      processValidationQueue();
+    }
+
+    if ( skippedCount ) {
+      alert(
+        ( skippedCount === 1 ? '1 file was' : skippedCount + ' files were' ) + ' not added. '
+        + 'You can only queue up to ' + max_queue_size + ' uploads at once.'
+      );
+    }
+
     if ( ! createdJobs.length ) {
       return singleCall ? null : [];
     }
-
-    renderOverlay();
-
-    processValidationQueue();
 
     return singleCall ? createdJobs[ 0 ] : createdJobs;
   }
