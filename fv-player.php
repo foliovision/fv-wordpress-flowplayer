@@ -35,7 +35,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 global $fv_wp_flowplayer_ver;
 
-$fv_wp_flowplayer_ver = '8.2.3';
+$fv_wp_flowplayer_ver = '8.2.3.1';
 $fv_wp_flowplayer_core_ver = '8.2.0';
 
 function fv_player_8_activate() {
