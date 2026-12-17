@@ -119,9 +119,11 @@ flowplayer( function(api,root) {
       }
 
       if ( ! fv_flowplayer_conf.disable_localstorage ) {
-        localStorage.fv_player_audio_name = selected_name;
-        localStorage.fv_player_audio_lang = selected_lang;
-      } 
+        try {
+          localStorage.fv_player_audio_name = selected_name;
+          localStorage.fv_player_audio_lang = selected_lang;
+        } catch(e) {}
+      }
 
       if ( fv_player.is_user_logged_in ) {
         jQuery.post(
@@ -193,8 +195,11 @@ flowplayer( function(api,root) {
   }
 
   function restoreAudioTrack() {
-    var audio_name = localStorage.fv_player_audio_name,
+    var audio_name, audio_lang;
+    try {
+      audio_name = localStorage.fv_player_audio_name;
       audio_lang = localStorage.fv_player_audio_lang;
+    } catch(e) {}
 
     if ( fv_player.audio_name ) {
       audio_name = fv_player.audio_name;

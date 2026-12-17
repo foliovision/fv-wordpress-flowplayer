@@ -13,6 +13,28 @@ flowplayer( function(api,root) {
   var hlsjs,
     was_splash = api.conf.splash;
 
+  // localStorage might be unavailable (blocked cookies, site data blocked, DOM storage off)
+  // and accessing it might throw, so we must not let it stop the player from booting
+  function ls_get( key ) {
+    try {
+      return window.localStorage ? window.localStorage[key] : null;
+    } catch(e) {
+      return null;
+    }
+  }
+
+  function ls_set( key, value ) {
+    try {
+      if( !window.localStorage ) return;
+
+      if( value === null ) {
+        window.localStorage.removeItem(key);
+      } else {
+        window.localStorage[key] = value;
+      }
+    } catch(e) {}
+  }
+
   // this is the proper place to pick the initial HLS video quality 
   flowplayer.engine('hlsjs-lite').plugin(function(params) {
     hlsjs = params.hls;
@@ -46,7 +68,7 @@ flowplayer( function(api,root) {
     // do we force HD playback?
     var pick_quality = flowplayer.conf.hd_streaming && !flowplayer.support.fvmobile ? 720 : false;
     // or did the user pick some quality by hand?
-    if( localStorage.FVPlayerHLSQuality ) pick_quality = localStorage.FVPlayerHLSQuality;
+    if( ls_get('FVPlayerHLSQuality') ) pick_quality = ls_get('FVPlayerHLSQuality');
     // or did we disable it for this player?
 
     if( jQuery(params.root).data('hd_streaming') == false ) pick_quality = false;
@@ -60,7 +82,7 @@ flowplayer( function(api,root) {
         });
 
         // if it's not the manual selection look for the highest quality
-        if( !localStorage.FVPlayerHLSQuality && !found ) {
+        if( !ls_get('FVPlayerHLSQuality') && !found ) {
           jQuery.each( data.levels, function(k,v) {
             if( v.height > found ) found = k;
           });
@@ -79,7 +101,7 @@ flowplayer( function(api,root) {
   root = jQuery(root);
   var search = document.location.search;
 
-  if( localStorage.FVPlayerDashQuality ) {
+  if( ls_get('FVPlayerDashQuality') ) {
     if( !api.conf.dash ) api.conf.dash = {};
     api.conf.dash.initialVideoQuality = 'restore'; // special flag for Dash.js
   }
@@ -90,17 +112,17 @@ flowplayer( function(api,root) {
     if(api.engine.engineName == 'hlsjs-lite' ) {
       var quality = jQuery(this).data('quality');
       if( quality == -1 ) {
-        localStorage.removeItem('FVPlayerHLSQuality');
+        ls_set('FVPlayerHLSQuality', null);
       } else {
         var level = hlsjs.levels[quality];
-        localStorage.FVPlayerHLSQuality = level.height;
+        ls_set('FVPlayerHLSQuality', level.height);
       }
     }
   });
 
   if( root.data('hd_streaming') != false ) {
-    if( localStorage.FVPlayerHLSQuality ) {
-      api.conf.hlsjs.startLevel = parseInt(localStorage.FVPlayerHLSQuality);
+    if( ls_get('FVPlayerHLSQuality') ) {
+      api.conf.hlsjs.startLevel = parseInt(ls_get('FVPlayerHLSQuality'));
       api.conf.hlsjs.testBandwidth = false;
       api.conf.hlsjs.autoLevelEnabled = false;
     } else if( flowplayer.conf.hd_streaming && !flowplayer.support.fvmobile ) {
@@ -113,9 +135,9 @@ flowplayer( function(api,root) {
   api.bind('quality', function(e,api,quality) {
     if(api.engine.engineName == 'dash' ) {      
       if( quality == -1 ) {
-        localStorage.removeItem('FVPlayerDashQuality');
+        ls_set('FVPlayerDashQuality', null);
       } else if( bitrates[quality] ) {
-        localStorage.FVPlayerDashQuality = bitrates[quality].height;
+        ls_set('FVPlayerDashQuality', bitrates[quality].height);
       }
     }
   });  
@@ -127,7 +149,7 @@ flowplayer( function(api,root) {
 
     if(api.engine.engineName == 'dash' ) {      
       bitrates = api.engine.dash.getBitrateInfoListFor('video');
-      if( localStorage.FVPlayerDashQuality && api.conf.dash.initialVideoQuality ) { // Dash.js gives us initialVideoQuality
+      if( ls_get('FVPlayerDashQuality') && api.conf.dash.initialVideoQuality ) { // Dash.js gives us initialVideoQuality
         api.quality(api.conf.dash.initialVideoQuality);
       }
       quality_sort();
@@ -155,12 +177,12 @@ flowplayer( function(api,root) {
       if( api.video.qualities && api.video.qualities.length > 2 ) {
         var qswitch = -1;
         if( root.data('hd_streaming') != false ) {
-          if( localStorage.FVPlayerHLSQuality ) {
+          if( ls_get('FVPlayerHLSQuality') ) {
             // do we have such quality?
             jQuery(api.video.qualities).each( function(k,v) {
-              if( v.value == localStorage.FVPlayerHLSQuality ) {
+              if( v.value == ls_get('FVPlayerHLSQuality') ) {
                 // accept the remembered quality index
-                qswitch = localStorage.FVPlayerHLSQuality;  
+                qswitch = ls_get('FVPlayerHLSQuality');  
                 return false;
               }
             });
@@ -249,7 +271,7 @@ flowplayer( function(api,root) {
       if( v.height < lowest ) lowest = v.height;
 
       // make sure the manually selected quality is shown in menu
-      if( localStorage.FVPlayerHLSQuality == v.height ) {
+      if( ls_get('FVPlayerHLSQuality') == v.height ) {
         root.find('a[data-quality]').removeClass('fp-selected fp-color');
         root.find('a[data-quality='+k+']').addClass('fp-selected fp-color');
       }
