@@ -359,9 +359,10 @@ Thank you for being part of the HMTL 5 mobile video revolution!
 
 == Changelog ==
 
-= 7.5.60.7212 - TBA =
+= 7.5.60.7212 - 2026-12-22 =
 
 Security: Avoid stored XSS with splash for Contributor+, thanks to BoredApe
+Security: Fix "Enable profile videos" setting authenticated (Subscriber+) Stored Cross-Site Scripting via video title field
 
 = 7.5.59.7212 - 2026-12-03 =
 
