@@ -210,6 +210,11 @@ The problem is probably in AdBlock. If it's active, the overlay ads will be bloc
 
 == Changelog ==
 
+= 8.2.4 - 2026-12-22 =
+
+* Bugfix: Avoid broken playback if browser localStorage is disabled
+* Security: Fix "Enable profile videos" setting allowing authenticated (Subscriber+) Stored Cross-Site Scripting via video title field
+
 = 8.2.3 - 2026-12-14 =
 
 * Bugfix: Settings tabs broken in WordPress 7.2
